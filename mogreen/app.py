@@ -23,7 +23,7 @@ from .robot import Robot, State, now_cairo
 
 APP_NAME = "Mo Green"
 VERSION = "1.0.0"
-CLOUD_URL = os.environ.get("MOGREEN_CLOUD", "https://mogreen-api.YOUR-ACCOUNT.workers.dev")
+CLOUD_URL = os.environ.get("MOGREEN_CLOUD", "https://mogreen-api.mogreen.workers.dev")
 TICK_SECONDS = 300  # check every 5 minutes
 KEYRING_SERVICE = "MoGreen"
 
