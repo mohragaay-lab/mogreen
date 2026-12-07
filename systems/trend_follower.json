@@ -1,0 +1,25 @@
+{
+  "format": "mogreen-system/1",
+  "name": "Trend Follower",
+  "description": "Buys strong stocks breaking out to a new 20-day high on strong volume. Sells at an 8% loss or when the trend ends.",
+  "universe": {"min_avg_value_egp": 20000000, "avg_days": 60, "min_history_days": 220},
+  "market_filter": {"symbol": "EGX30", "conditions": [
+    {"left": {"ind": "close"}, "op": ">", "right": {"ind": "sma", "period": 200}}
+  ]},
+  "entry": [
+    {"left": {"ind": "close"}, "op": ">", "right": {"ind": "ema", "period": 21}},
+    {"left": {"ind": "ema", "period": 21}, "op": ">", "right": {"ind": "sma", "period": 50}},
+    {"left": {"ind": "sma", "period": 50}, "op": ">", "right": {"ind": "sma", "period": 200}},
+    {"left": {"ind": "close"}, "op": ">=", "right": {"ind": "highest_close", "period": 20}},
+    {"left": {"ind": "volume"}, "op": ">=", "right": {"ind": "avg_volume", "period": 20, "mult": 1.5}},
+    {"left": {"ind": "rsi", "period": 14}, "op": "<", "right": 75},
+    {"left": {"ind": "return_pct", "period": 10}, "op": "<", "right": 25}
+  ],
+  "exit": [
+    {"left": {"ind": "close"}, "op": "<", "right": {"ind": "ema", "period": 21}, "for_days": 2}
+  ],
+  "stop_loss_pct": 8,
+  "rank_by": {"ind": "return_pct", "period": 126},
+  "sizing": {"max_positions": 5, "pct_per_position": 20, "min_trade_egp": 1000},
+  "orders": {"buy_limit_pct_above_close": 1.0, "retry_max_pct": 2.0}
+}

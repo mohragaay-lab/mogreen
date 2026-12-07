@@ -1,0 +1,22 @@
+{
+  "format": "mogreen-system/1",
+  "name": "Steady Trend",
+  "description": "Holds big, liquid stocks in a long uptrend. Trades less often. Sells when the long trend breaks or at a 15% loss.",
+  "universe": {"min_avg_value_egp": 30000000, "avg_days": 60, "min_history_days": 220},
+  "market_filter": {"symbol": "EGX30", "conditions": [
+    {"left": {"ind": "close"}, "op": ">", "right": {"ind": "sma", "period": 200}}
+  ]},
+  "entry": [
+    {"left": {"ind": "close"}, "op": ">", "right": {"ind": "sma", "period": 200}},
+    {"left": {"ind": "sma", "period": 50}, "op": ">", "right": {"ind": "sma", "period": 200}},
+    {"left": {"ind": "close"}, "op": ">", "right": {"ind": "sma", "period": 50}},
+    {"left": {"ind": "rsi", "period": 14}, "op": "<", "right": 70}
+  ],
+  "exit": [
+    {"left": {"ind": "close"}, "op": "<", "right": {"ind": "sma", "period": 200}, "for_days": 3}
+  ],
+  "stop_loss_pct": 15,
+  "rank_by": {"ind": "return_pct", "period": 126},
+  "sizing": {"max_positions": 5, "pct_per_position": 20, "min_trade_egp": 1000},
+  "orders": {"buy_limit_pct_above_close": 1.0, "retry_max_pct": 2.0}
+}

@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<title>Mo Green</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--ink:#0B1215;--mute:#4F5D57;--line:#E3E9E6;--soft:#F5F8F6;--green:#00C805;--green-d:#00733A;--green-bg:#E2F9E3;--red:#C4291C;--red-bg:#FDE8E6;--amber-bg:#FFF4DC;--blue-bg:#E8F0FC}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",Inter,system-ui,sans-serif;color:var(--ink);background:#fff;font-size:15px}
+h1{margin:0;font-size:28px;letter-spacing:-.01em}h2{margin:0;font-size:18px}
+p{margin:0;line-height:1.5}.sub{color:#3D4A45}.small{font-size:13px;color:var(--mute);line-height:1.5}
+a{color:var(--green-d)}
+.btn{white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 26px;border-radius:26px;background:var(--green);color:var(--ink);font:inherit;font-weight:700;border:0;cursor:pointer;text-decoration:none}
+.btn:hover{background:#00B004}.btn:disabled{opacity:.45;cursor:default}
+.btn2{white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 24px;border-radius:26px;background:#fff;color:var(--ink);font:inherit;font-weight:600;border:1.5px solid #CBD5D0;cursor:pointer}
+.btn2:hover{border-color:var(--ink)}
+.btn-red{background:var(--red);color:#fff}.btn-red:hover{background:#A52216}
+.card{border:1px solid var(--line);border-radius:18px;padding:22px}
+.dark{background:var(--ink);color:#fff;border-color:var(--ink)}.dark .small,.dark p{color:#C4D0CB}
+label.f{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600}
+input,textarea,select{font:inherit;font-size:15px;border:1.5px solid #CBD5D0;border-radius:12px;padding:0 14px;height:46px;background:#fff;color:var(--ink)}
+textarea{padding:12px;height:auto;resize:none}
+input:focus,textarea:focus{outline:2px solid var(--green);border-color:transparent}
+.row{display:flex;gap:16px}.col{display:flex;flex-direction:column;gap:14px}.grow{flex:1}
+.err{color:var(--red);font-size:14px;min-height:20px}
+header.top{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 28px;border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px}
+ol.steps{display:flex;gap:16px;list-style:none;margin:0;padding:0}
+ol.steps li{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute)}
+ol.steps li span{width:22px;height:22px;border-radius:11px;border:1.5px solid #B8C4BE;display:flex;align-items:center;justify-content:center;font-size:12px}
+ol.steps li.now{color:var(--ink);font-weight:700}ol.steps li.now span{background:var(--ink);color:#fff;border-color:var(--ink)}
+ol.steps li.done span{background:var(--green);border-color:var(--green);color:var(--ink);font-weight:700}
+main{padding:28px 40px}
+.screen{display:none}.screen.on{display:block}
+.choice{display:flex;gap:10px;align-items:flex-start;border:1.5px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;background:#fff;text-align:start;font:inherit;width:100%}
+.choice.sel{border:2px solid var(--ink)}
+.dot{width:18px;height:18px;border-radius:9px;border:1.5px solid #9AA8A2;flex:none;margin-top:2px}.sel .dot{border:5px solid var(--ink)}
+.pill{display:inline-flex;align-items:center;gap:8px;font-weight:700;padding:7px 14px;border-radius:18px}
+.banner{display:flex;gap:12px;align-items:center;border-radius:14px;padding:12px 16px;font-size:14px;line-height:1.45}
+.b-red{background:var(--red-bg)}.b-amber{background:var(--amber-bg)}.b-info{background:var(--blue-bg)}.b-green{background:var(--green-bg)}
+.kpi{flex:1;border:1px solid var(--line);border-radius:16px;padding:14px 16px}.kpi b{display:block;font-size:20px;margin-top:2px;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:start;color:var(--mute);font-weight:600;padding:8px}td{padding:9px 8px;border-top:1px solid var(--line)}
+td.n,th.n{text-align:end}
+.pos{color:var(--green-d);font-weight:700}.neg{color:var(--red);font-weight:700}
+ul.log{list-style:none;margin:0;padding:0;max-height:290px;overflow:auto}ul.log li{padding:9px 0;border-bottom:1px solid var(--line);font-size:14px;line-height:1.45}ul.log li i{display:block;font-style:normal;font-size:12px;color:var(--mute)}
+.rules li{display:grid;grid-template-columns:120px 1fr;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px;line-height:1.45}
+.stat{flex:1;background:var(--soft);border-radius:14px;padding:12px 14px}.stat b{display:block;font-size:20px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chip{min-height:42px;padding:8px 16px;border-radius:22px;border:1.5px solid #CBD5D0;background:#fff;font:inherit;font-size:14px;cursor:pointer}
+.chat{display:flex;flex-direction:column;gap:10px;max-height:330px;overflow:auto;padding:4px}
+.msg{padding:10px 14px;border-radius:14px;max-width:85%;line-height:1.5;font-size:14px;white-space:pre-wrap}
+.me{background:var(--ink);color:#fff;align-self:flex-end}.ai{background:var(--soft);align-self:flex-start}
+.modal{position:fixed;inset:0;background:rgba(11,18,21,.55);display:none;align-items:center;justify-content:center;z-index:9}
+.modal.on{display:flex}.modal>div{background:#fff;border-radius:20px;padding:26px;width:520px;display:flex;flex-direction:column;gap:14px}
+.progress{height:8px;background:var(--soft);border-radius:4px;overflow:hidden}.progress>div{height:100%;background:var(--green);width:0}
+.lang{height:36px;padding:0 14px;border-radius:18px;border:1px solid #CBD5D0;background:#fff;font:inherit;font-size:14px;cursor:pointer}
+[dir=rtl] .rules li{grid-template-columns:120px 1fr}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="15" fill="#00C805"/><path d="M8 19 L13 13 L17 16 L22 10" stroke="#0B1215" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Mo Green</div>
+  <ol class="steps" id="steps" aria-label="Setup steps"></ol>
+  <button class="lang" id="langBtn" onclick="toggleLang()">العربية</button>
+</header>
+
+<!-- 1 Welcome -->
+<main class="screen" id="s-welcome"><div class="col" style="max-width:520px;margin:40px auto;text-align:center;align-items:center;gap:20px">
+  <svg width="64" height="64" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="15" fill="#00C805"/><path d="M8 19 L13 13 L17 16 L22 10" stroke="#0B1215" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <h1 data-t="welcome_title"></h1><p class="sub" data-t="welcome_sub"></p>
+  <div class="row" style="width:100%"><button class="btn2 grow" onclick="pickLang('en')">English</button><button class="btn2 grow" onclick="pickLang('ar')">العربية</button></div>
+</div></main>
+
+<!-- 2 Sign up / sign in -->
+<main class="screen" id="s-signup"><div class="row" style="gap:40px">
+  <section class="col" style="flex:1.2">
+    <div class="row" style="gap:6px"><button class="btn2" id="tabNew" onclick="authTab('new')" data-t="tab_new"></button><button class="btn2" id="tabOld" onclick="authTab('old')" data-t="tab_old"></button></div>
+    <h1 id="authTitle"></h1><p class="sub" data-t="signup_sub"></p>
+    <div class="row" id="nameRow"><label class="f grow"><span data-t="f_name"></span><input id="suName" autocomplete="name"></label><label class="f grow"><span data-t="f_mobile"></span><input id="suMobile" type="tel" placeholder="01X XXXX XXXX"></label></div>
+    <label class="f"><span data-t="f_email"></span><input id="suEmail" type="email"></label>
+    <label class="f"><span data-t="f_password"></span><input id="suPass" type="password"><span class="small" data-t="pass_hint"></span></label>
+    <div class="err" id="suErr"></div>
+    <div><button class="btn" id="suBtn" onclick="doAuth()"></button></div>
+  </section>
+  <aside class="card col" style="flex:.8;background:var(--soft);border:0;align-self:flex-start">
+    <h2 data-t="next_title"></h2><ol class="small" style="font-size:15px;color:var(--ink);padding-inline-start:20px;margin:0;line-height:1.9" data-t-html="next_list"></ol>
+    <p class="small" data-t="nothing_bought"></p>
+  </aside></div></main>
+
+<!-- 3 Connect broker -->
+<main class="screen" id="s-connect"><div class="row" style="gap:36px">
+  <section class="col grow">
+    <h1 data-t="connect_title"></h1><p class="sub" data-t="connect_sub"></p>
+    <label class="f"><span data-t="f_broker"></span><select id="brokerSel"><option>EFG Hermes One</option><option disabled data-t="more_brokers"></option></select></label>
+    <h2 style="font-size:16px" data-t="where_key"></h2>
+    <ol style="margin:0;padding-inline-start:20px;line-height:1.7" data-t-html="key_steps"></ol>
+    <div class="banner b-green"><span data-t-html="key_local"></span></div>
+  </section>
+  <section class="card col grow" style="align-self:flex-start">
+    <label class="f"><span>Trading ID</span><input id="cTid" autocomplete="off"></label>
+    <label class="f"><span data-t="f_key"></span><input id="cKey" type="password" autocomplete="off"></label>
+    <p class="small" data-t="demo_hint"></p>
+    <label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" id="cPaper" style="width:20px;height:20px"><span data-t="practice"></span></label>
+    <div class="err" id="cErr"></div>
+    <button class="btn" id="cBtn" onclick="doConnect()" data-t="test_conn"></button>
+    <div id="cOk" class="banner b-green" style="display:none"></div>
+    <div id="dlBox" class="col" style="display:none;gap:6px"><span class="small" id="dlText"></span><div class="progress"><div id="dlBar"></div></div></div>
+    <button class="btn" id="cNext" style="display:none" onclick="go('choose')" data-t="continue"></button>
+  </section></div></main>
+
+<!-- 4 Choose system -->
+<main class="screen" id="s-choose"><div class="col" style="gap:20px">
+  <div><h1 data-t="choose_title"></h1><p class="sub" data-t="choose_sub"></p></div>
+  <div class="row" style="align-items:stretch">
+    <section class="card col grow" style="border:2px solid var(--green)"><span class="pill" style="align-self:flex-start;background:var(--green-bg);color:#00582C;font-size:12px;padding:4px 10px" data-t="quickest"></span>
+      <h2 data-t="ready_title"></h2><p class="small" data-t="ready_sub"></p><div class="col" id="readyList" style="gap:10px"></div>
+      <button class="btn" style="margin-top:auto" onclick="useReady()" data-t="use_this"></button></section>
+    <section class="card col grow"><h2 data-t="have_title"></h2><p class="small" data-t="have_sub"></p>
+      <label class="f"><span data-t="sys_code"></span><textarea id="codeIn" rows="4" placeholder="MG1-…"></textarea></label>
+      <button class="btn2" onclick="loadFile()" data-t="choose_file"></button><div class="err" id="codeErr"></div>
+      <button class="btn" style="margin-top:auto" onclick="useCode()" data-t="load_mine"></button></section>
+    <section class="card col grow dark"><h2 data-t="ai_title"></h2><p data-t="ai_sub"></p>
+      <ol style="margin:0;padding-inline-start:18px;line-height:1.7;font-size:14px;color:#E6EEEA" data-t-html="ai_steps"></ol>
+      <button class="btn" style="margin-top:auto" onclick="go('builder')" data-t="open_ai"></button></section>
+  </div></div></main>
+
+<!-- 5 AI builder -->
+<main class="screen" id="s-builder"><div class="row" style="gap:24px">
+  <section class="card col" style="flex:1.3">
+    <h1 style="font-size:24px" data-t="ai_q_title"></h1><p class="small" data-t="ai_q_sub"></p>
+    <div class="chat" id="chat"></div>
+    <div class="chips" id="chips"></div>
+    <div class="row"><textarea id="aiIn" rows="2" class="grow"></textarea><button class="btn" onclick="sendAI()" data-t="send"></button></div>
+    <div class="err" id="aiErr"></div>
+    <div><button class="btn2" onclick="go('choose')" data-t="back"></button></div>
+  </section>
+  <aside class="card col grow" style="align-self:flex-start"><h2 data-t="so_far"></h2><ul class="rules" id="aiRules" style="list-style:none;margin:0;padding:0"></ul>
+    <button class="btn" id="aiTest" disabled onclick="go('review')" data-t="test_it"></button>
+    <button class="btn2" id="aiSave" disabled onclick="api('save_file')" data-t="save_file"></button></aside>
+</div></main>
+
+<!-- 6 Review -->
+<main class="screen" id="s-review"><div class="col" style="gap:16px">
+  <div><h1 data-t="review_title"></h1><p class="sub" data-t="review_sub"></p></div>
+  <div class="row" style="gap:24px">
+    <section class="grow"><h2 id="rvName" style="margin-bottom:4px"></h2><ul class="rules" id="rvRules" style="list-style:none;margin:0;padding:0"></ul></section>
+    <section class="col grow"><h2 data-t="past_title"></h2>
+      <div id="rvWait" class="small"></div>
+      <svg id="rvChart" viewBox="0 0 400 110" style="width:100%;height:110px;background:var(--soft);border-radius:14px" role="img" aria-label="Backtest chart"></svg>
+      <div class="row" style="gap:10px"><div class="stat"><span class="small" data-t="became"></span><b id="rvFinal">–</b></div><div class="stat"><span class="small" data-t="worst"></span><b id="rvDD">–</b></div></div>
+      <div class="row" style="gap:10px"><div class="stat"><span class="small" data-t="trades"></span><b id="rvTrades">–</b></div><div class="stat"><span class="small" data-t="winrate"></span><b id="rvWin">–</b></div></div>
+      <label class="banner b-amber" style="cursor:pointer"><input type="checkbox" id="rvOk" style="width:20px;height:20px;flex:none" onchange="$('rvGo').disabled=!this.checked"><span data-t="understand"></span></label>
+    </section></div>
+  <div class="row" style="justify-content:space-between"><button class="btn2" onclick="go('choose')" data-t="back_change"></button><button class="btn" id="rvGo" disabled onclick="useSystem()" data-t="understand_go"></button></div>
+</div></main>
+
+<!-- 7 Limit (also used for Add money) -->
+<main class="screen" id="s-limit"><div class="row" style="gap:36px">
+  <section class="col grow"><a href="#" id="limBack" style="display:none" onclick="go('home');return false" data-t="back_home"></a>
+    <h1 id="limTitle"></h1><p class="sub" id="limSub"></p>
+    <div id="limNow" class="row" style="display:none;gap:10px"></div>
+    <ul class="col small" style="font-size:15px;color:var(--ink);padding-inline-start:18px;margin:0;gap:8px" data-t-html="limit_points"></ul></section>
+  <section class="card col grow" style="align-self:flex-start">
+    <label class="f"><span data-t="amount"></span><input id="limAmt" inputmode="numeric" style="height:60px;font-size:26px;font-weight:700"></label>
+    <div class="chips" id="limChips"></div>
+    <div id="limCash" class="banner b-amber" style="display:none"></div>
+    <label class="f"><span data-t="amount_again"></span><input id="limAmt2" inputmode="numeric"></label>
+    <div class="banner b-green" id="limPer"></div>
+    <div class="err" id="limErr"></div>
+    <button class="btn" onclick="saveLimit()" id="limBtn"></button></section>
+</div></main>
+
+<!-- 8 Go live -->
+<main class="screen" id="s-golive"><div class="row" style="gap:40px;align-items:flex-start">
+  <section class="col grow"><h1 data-t="ready_live"></h1><p class="sub" data-t="check_last"></p><ul class="rules" id="glList" style="list-style:none;margin:0;padding:0"></ul></section>
+  <section class="card dark col grow"><h2 data-t="before_start"></h2>
+    <ul style="margin:0;padding-inline-start:18px;line-height:1.6;color:#E6EEEA" data-t-html="before_list"></ul>
+    <div class="err" id="glErr" style="color:#FF9C92"></div>
+    <button class="btn" style="min-height:60px;font-size:19px" onclick="goLive()" data-t="start"></button></section>
+</div></main>
+
+<!-- 9 Home -->
+<main class="screen" id="s-home" style="padding:20px 32px"><div class="col" style="gap:12px">
+  <div class="row" style="justify-content:space-between;align-items:center">
+    <div class="col" style="gap:4px"><div class="row" style="align-items:center;gap:12px"><span class="pill" id="hStatus"></span><span id="hSys"></span></div><span class="small" id="hPaper"></span></div>
+    <div class="row" style="gap:10px"><button class="btn" onclick="openLimit(true)" data-t="add_money"></button><button class="btn2" onclick="go('choose')" data-t="change_sys"></button><button class="btn2" id="hStop" onclick="openStop()"></button></div>
+  </div>
+  <div id="hAlerts" class="col" style="gap:8px"></div>
+  <div class="row" style="gap:12px"><div class="kpi"><span class="small" data-t="k_using"></span><b id="kUsing">–</b></div><div class="kpi"><span class="small" data-t="k_invested"></span><b id="kInv">–</b></div><div class="kpi"><span class="small" data-t="k_gain"></span><b id="kGain">–</b></div><div class="kpi"><span class="small" data-t="k_cash"></span><b id="kCash">–</b></div></div>
+  <div class="row" style="gap:16px;align-items:flex-start">
+    <section class="card grow" style="flex:1.3;padding:14px 18px"><h2 data-t="own"></h2>
+      <table><thead><tr><th data-t="stock"></th><th class="n" data-t="shares"></th><th class="n" data-t="price"></th><th class="n" data-t="gainloss"></th></tr></thead><tbody id="hRows"></tbody></table></section>
+    <section class="card grow" style="padding:14px 18px"><h2 data-t="did"></h2><ul class="log" id="hLog"></ul></section>
+  </div>
+  <p class="small" id="hFoot"></p>
+</div></main>
+
+<!-- Dialogs -->
+<div class="modal" id="mStop"><div><h2 style="font-size:22px" data-t="stop_q"></h2><p class="sub" data-t="stop_sub"></p>
+  <button class="choice sel" id="stKeep" onclick="pick('st','Keep')"><span class="dot"></span><span><b data-t="keep"></b><br><span class="small" data-t="keep_sub"></span></span></button>
+  <button class="choice" id="stSell" onclick="pick('st','Sell')"><span class="dot"></span><span><b data-t="sell_all"></b><br><span class="small" data-t="sell_all_sub"></span></span></button>
+  <div class="row" style="justify-content:flex-end"><button class="btn2" onclick="closeM()" data-t="cancel"></button><button class="btn btn-red" onclick="doStop()" data-t="stop_robot"></button></div></div></div>
+<div class="modal" id="mChange"><div><h2 style="font-size:22px" data-t="change_q"></h2><p class="sub" id="chSub"></p>
+  <button class="choice sel" id="chKeep" onclick="pick('ch','Keep')"><span class="dot"></span><span><b data-t="let_new"></b><br><span class="small" data-t="let_new_sub"></span></span></button>
+  <button class="choice" id="chSell" onclick="pick('ch','Sell')"><span class="dot"></span><span><b data-t="sell_first"></b><br><span class="small" data-t="sell_first_sub"></span></span></button>
+  <div class="row" style="justify-content:flex-end"><button class="btn2" onclick="closeM()" data-t="cancel"></button><button class="btn" onclick="doChange()" data-t="continue"></button></div></div></div>
+<div class="modal" id="mKey"><div><h2 style="font-size:22px" data-t="new_key"></h2><p class="sub" data-t="new_key_sub"></p>
+  <label class="f"><span data-t="f_key"></span><input id="nkKey" type="password"></label><div class="err" id="nkErr"></div>
+  <div class="row" style="justify-content:flex-end"><button class="btn2" onclick="closeM()" data-t="cancel"></button><button class="btn" onclick="doKey()" data-t="save_key"></button></div></div></div>
+
+<script>
+const T = {
+en:{welcome_title:"Welcome to Mo Green",welcome_sub:"Let's set up your trading robot. It takes about 10 minutes, and we'll explain every step. Choose your language:",
+tab_new:"I'm new",tab_old:"I have an account",title_new:"Create your account",title_old:"Sign in",signup_sub:"This account is only for Mo Green. You'll connect your broker next.",
+f_name:"Full name",f_mobile:"Mobile number",f_email:"Email",f_password:"Password",pass_hint:"At least 8 characters, with at least one number.",btn_new:"Create account",btn_old:"Sign in",
+next_title:"What happens next",next_list:"<li><b>Connect your broker</b> with your API key</li><li><b>Choose a system:</b> the rules for when to buy and sell</li><li><b>Review it:</b> see how it did on past prices</li><li><b>Set a limit:</b> start small, raise it anytime</li><li><b>Press Start</b></li>",
+nothing_bought:"Nothing is bought until you press Start.",
+connect_title:"Connect your broker account",connect_sub:"Your robot needs your API key to place orders for you. It's like a key that lets Mo Green press buy and sell in your account.",
+f_broker:"Your broker",more_brokers:"More brokers coming soon",where_key:"Where to find your EFG Hermes One key",
+key_steps:"<li>Go to <b>younit.io</b> and sign in with your EFG Hermes One account</li><li>Create a new API key. Copy your <b>Trading ID</b> and the <b>API key</b></li><li>Paste both here</li>",
+key_local:"<b>Your key stays on this computer.</b> Mo Green never sends it anywhere. Your money stays with your broker. Keys last 7 days: Mo Green reminds you 2 days before.",
+f_key:"API key",demo_hint:"Just trying it out? Type demo as the Trading ID and anything as the key: made-up stocks and prices, nothing real.",practice:"Practice mode: real prices, pretend money (no real orders)",test_conn:"Test connection",continue:"Continue",
+connected:"Connected to your account · Cash available: EGP {cash}",practice_on:" · PRACTICE MODE",
+dl:"Downloading past prices: {done} of {total} stocks. The first time takes about 15 minutes. You can carry on.",dl_done:"Past prices are ready.",
+choose_title:"Choose your trading system",choose_sub:"A system is a set of rules: what to buy, when to buy, when to sell and how much loss you accept. Pick one way to get yours.",
+quickest:"QUICKEST START",ready_title:"Use a ready system",ready_sub:"Systems already built and tested on past EGX prices. Pick one.",use_this:"Use this system",
+have_title:"I already built one",have_sub:"Got a system code from a friend, or saved a .mogreen file? Load it here.",sys_code:"System code",choose_file:"Or choose a .mogreen file",load_mine:"Load my system",
+ai_title:"Build my own with AI",ai_sub:"Describe your idea in your own words. The AI turns it into exact rules, then you test them on past prices.",
+ai_steps:"<li>Answer a few easy questions</li><li>Stuck? Tap one of the suggestions</li><li>Test it on past prices</li>",open_ai:"Open the AI builder",
+ai_q_title:"Build your system with AI",ai_q_sub:"Tell me your idea the way you'd explain it to a friend. I'll ask what's missing: what to buy, when to buy, when to sell and how much loss you accept.",
+send:"Send",back:"Back",so_far:"Your system so far",test_it:"Test it on past prices",save_file:"Save as file",
+ai_hello:"Hi! What's your trading idea? For example: \"Buy strong stocks when they break above the 21-day average and sell if they drop 7%.\"",
+chips:["Buy when the price breaks a 20-day high","Buy when the price is above EMA21","Sell if it drops 8%","I'm not sure, help me choose"],
+review_title:"Check your system before it goes live",review_sub:"This is exactly what your robot will do. If something looks wrong, go back and change it.",
+past_title:"How it did on past prices (since 2018)",became:"EGP 10,000 became",worst:"Worst drop",trades:"Trades",winrate:"Winning trades",
+understand:"I understand these are results on past prices. Future results can be different, and I can lose money.",back_change:"Back: change system",understand_go:"I understand, continue",
+waiting_prices:"Waiting for past prices to finish downloading… the test runs as soon as they're ready.",
+limit_title:"How much can your robot use?",limit_sub:"Choose the most money the robot may trade with. It will never use more than this, even if your account has more.",
+add_title:"Add money to your robot",add_sub:"Seen it working and want it to trade with more? Raise your limit here. You can also lower it anytime.",
+limit_points:"<li><b>Start small.</b> Once you see it working, raise the limit anytime from the home screen.</li><li>The robot doesn't buy right away. It uses money the next time your rules say buy.</li><li>Money above the limit stays untouched in your account.</li>",
+amount:"Amount (EGP)",amount_again:"Type the amount again to confirm",per:"Each stock: up to <b>EGP {per}</b> · Up to <b>{n} stocks</b>",
+low_cash:"<b>Your account has EGP {cash}.</b> You can still save this limit: the robot uses only the cash that's there, and more as you add it.",
+confirm_limit:"Confirm limit",raise:"Save new limit",back_home:"← Back to home",
+ready_live:"You're ready to go live",check_last:"Check everything one last time.",before_start:"Before you press Start",
+before_list:"<li>It's fully automatic. It buys and sells without asking you.</li><li><b>Keep your computer on</b> and Mo Green open during market hours (10:00–14:30). If it's off, the robot can't trade.</li><li>The first order asks Windows for permission once. Click Yes.</li><li>You can press <b>Stop</b> anytime.</li>",
+start:"Start my robot",gl_sys:"System",gl_broker:"Broker",gl_limit:"Money limit",gl_when:"When it works",gl_when_v:"Market days, Sunday to Thursday, 10:00–14:30",change:"Change",
+running:"Running",paused:"Paused",stopped:"Stopped",selling:"Selling, then stopping",add_money:"Add money",change_sys:"Change system",stop_btn:"Stop robot",start_btn:"Start robot",
+k_using:"Using of your limit",k_invested:"Invested",k_gain:"Open gain / loss",k_cash:"Cash in account",own:"What you own",stock:"Stock",shares:"Shares",price:"Price",gainloss:"Gain / loss",did:"What your robot did",
+no_stocks:"No stocks yet. The robot buys when your rules say so.",foot:"Keep your PC on and Mo Green open during market hours (10:00–14:30), or the robot can't trade. Last check: {t}",
+stop_q:"Stop your robot?",stop_sub:"Open orders are cancelled first. What should happen to the stocks it holds?",keep:"Keep my stocks",keep_sub:"The robot stops. The stocks stay in your account and you manage them.",
+sell_all:"Sell everything",sell_all_sub:"The robot sells all its stocks at the next check, then stops.",cancel:"Cancel",stop_robot:"Stop robot",
+change_q:"Change your system?",change_sub:"Your robot holds {n} stocks. What should happen to them?",let_new:"Let the new system manage them",let_new_sub:"The new rules decide when to sell them.",
+sell_first:"Sell them first",sell_first_sub:"The robot sells them, then starts fresh with the new system.",
+new_key:"Paste your new API key",new_key_sub:"Make a new key on younit.io, copy it and paste it here. The robot starts again right away.",save_key:"Save key",
+reconnect:"Reconnect",update_key:"Update key",go_real:"Switch to real money",steps:["Account","Connect","System","Review","Limit","Start"]},
+ar:{welcome_title:"أهلاً بك في Mo Green",welcome_sub:"هنجهّز روبوت التداول بتاعك. الموضوع بياخد حوالي 10 دقايق، وهنشرح لك كل خطوة. اختار اللغة:",
+tab_new:"أنا جديد",tab_old:"عندي حساب",title_new:"اعمل حسابك",title_old:"تسجيل الدخول",signup_sub:"الحساب ده لـ Mo Green بس. هتربط حساب السمسرة في الخطوة الجاية.",
+f_name:"الاسم بالكامل",f_mobile:"رقم الموبايل",f_email:"البريد الإلكتروني",f_password:"كلمة السر",pass_hint:"8 حروف على الأقل، وفيها رقم واحد على الأقل.",btn_new:"اعمل الحساب",btn_old:"دخول",
+next_title:"الخطوات الجاية",next_list:"<li><b>اربط حساب السمسرة</b> بمفتاح الـ API</li><li><b>اختار نظام:</b> قواعد الشراء والبيع</li><li><b>راجعه:</b> شوف نتيجته على الأسعار اللي فاتت</li><li><b>حدد مبلغ:</b> ابدأ صغير وزوّده وقت ما تحب</li><li><b>اضغط ابدأ</b></li>",
+nothing_bought:"مفيش أي شراء غير لما تضغط ابدأ.",
+connect_title:"اربط حساب السمسرة",connect_sub:"الروبوت محتاج مفتاح الـ API علشان يحط أوامر بالنيابة عنك. هو زي مفتاح بيسمح لـ Mo Green يشتري ويبيع في حسابك.",
+f_broker:"شركة السمسرة",more_brokers:"شركات تانية قريب",where_key:"تجيب مفتاح EFG Hermes One منين",
+key_steps:"<li>ادخل على <b>younit.io</b> بحساب EFG Hermes One بتاعك</li><li>اعمل مفتاح API جديد. انسخ <b>Trading ID</b> و<b>مفتاح الـ API</b></li><li>الصقهم هنا</li>",
+key_local:"<b>المفتاح بيفضل على الكمبيوتر ده بس.</b> Mo Green مش بيبعته لأي حد. فلوسك بتفضل عند شركة السمسرة. المفتاح صالح 7 أيام، وMo Green هيفكّرك قبلها بيومين.",
+f_key:"مفتاح الـ API",demo_hint:"بتجرّب بس؟ اكتب demo في Trading ID وأي حاجة في المفتاح: أسهم وأسعار وهمية، مفيش حاجة حقيقية.",practice:"وضع التجربة: أسعار حقيقية وفلوس وهمية (من غير أوامر حقيقية)",test_conn:"جرّب الاتصال",continue:"كمّل",
+connected:"تم الربط بحسابك · الكاش المتاح: {cash} جنيه",practice_on:" · وضع التجربة",
+dl:"بننزّل الأسعار القديمة: {done} من {total} سهم. أول مرة بتاخد حوالي 15 دقيقة. تقدر تكمّل.",dl_done:"الأسعار القديمة جاهزة.",
+choose_title:"اختار نظام التداول",choose_sub:"النظام هو مجموعة قواعد: تشتري إيه، تشتري إمتى، تبيع إمتى، وأقصى خسارة تقبلها. اختار طريقة.",
+quickest:"أسرع بداية",ready_title:"استخدم نظام جاهز",ready_sub:"أنظمة متجهزة ومتجرّبة على أسعار البورصة المصرية اللي فاتت. اختار واحد.",use_this:"استخدم النظام ده",
+have_title:"عندي نظام",have_sub:"معاك كود نظام من صاحبك، أو ملف ‎.mogreen‎ محفوظ؟ حمّله هنا.",sys_code:"كود النظام",choose_file:"أو اختار ملف ‎.mogreen‎",load_mine:"حمّل نظامي",
+ai_title:"اعمل نظامك بالذكاء الاصطناعي",ai_sub:"اوصف فكرتك بكلامك. الذكاء الاصطناعي يحوّلها لقواعد دقيقة، وبعدين تجرّبها على الأسعار اللي فاتت.",
+ai_steps:"<li>جاوب على كام سؤال سهل</li><li>مش عارف؟ اختار اقتراح</li><li>جرّبه على الأسعار اللي فاتت</li>",open_ai:"افتح منشئ الأنظمة",
+ai_q_title:"اعمل نظامك بالذكاء الاصطناعي",ai_q_sub:"قول فكرتك زي ما تشرحها لصاحبك. هسألك عن الناقص: تشتري إيه، إمتى، تبيع إمتى، وأقصى خسارة.",
+send:"ابعت",back:"رجوع",so_far:"نظامك لحد دلوقتي",test_it:"جرّبه على الأسعار اللي فاتت",save_file:"احفظه كملف",
+ai_hello:"أهلاً! إيه فكرتك في التداول؟ مثلاً: \"اشتري الأسهم القوية لما تعدّي متوسط 21 يوم، وبيع لو نزلت 7%.\"",
+chips:["اشتري لما السعر يعمل أعلى سعر في 20 يوم","اشتري لما السعر يكون فوق EMA21","بيع لو نزل 8%","مش متأكد، ساعدني أختار"],
+review_title:"راجع نظامك قبل التشغيل",review_sub:"ده بالظبط اللي الروبوت هيعمله. لو في حاجة مش مظبوطة، ارجع وغيّرها.",
+past_title:"نتيجته على الأسعار اللي فاتت (من 2018)",became:"10,000 جنيه بقوا",worst:"أكبر نزول",trades:"عدد الصفقات",winrate:"الصفقات الكسبانة",
+understand:"فاهم إن دي نتايج على أسعار فاتت. النتايج الجاية ممكن تختلف، وممكن أخسر فلوس.",back_change:"رجوع: غيّر النظام",understand_go:"فاهم، كمّل",
+waiting_prices:"مستنيين الأسعار القديمة تخلص تنزيل… التجربة هتشتغل أول ما تجهز.",
+limit_title:"الروبوت يستخدم كام؟",limit_sub:"اختار أقصى مبلغ الروبوت يتداول بيه. عمره ما هيستخدم أكتر من كده، حتى لو حسابك فيه أكتر.",
+add_title:"زوّد فلوس الروبوت",add_sub:"شفته شغّال وعايزه يتداول بمبلغ أكبر؟ زوّد الحد هنا. وتقدر تقلّله وقت ما تحب.",
+limit_points:"<li><b>ابدأ صغير.</b> لما تشوفه شغّال، زوّد الحد من الشاشة الرئيسية.</li><li>الروبوت مش بيشتري على طول. بيستخدم الفلوس أول ما قواعدك تقول اشتري.</li><li>الفلوس اللي فوق الحد بتفضل في حسابك من غير ما تتلمس.</li>",
+amount:"المبلغ (جنيه)",amount_again:"اكتب المبلغ تاني للتأكيد",per:"كل سهم: لحد <b>{per} جنيه</b> · لحد <b>{n} أسهم</b>",
+low_cash:"<b>حسابك فيه {cash} جنيه.</b> تقدر تحفظ الحد ده: الروبوت هيستخدم الكاش الموجود بس، وأكتر لما تزوّد.",
+confirm_limit:"أكّد الحد",raise:"احفظ الحد الجديد",back_home:"→ رجوع للرئيسية",
+ready_live:"كله جاهز للتشغيل",check_last:"راجع كل حاجة آخر مرة.",before_start:"قبل ما تضغط ابدأ",
+before_list:"<li>أوتوماتيك بالكامل. بيشتري ويبيع من غير ما يسألك.</li><li><b>خلّي الكمبيوتر شغّال</b> وMo Green مفتوح وقت السوق (10:00–14:30). لو مقفول، الروبوت مش هيقدر يتداول.</li><li>أول أمر هيطلب إذن من ويندوز مرة واحدة. اضغط Yes.</li><li>تقدر تضغط <b>إيقاف</b> في أي وقت.</li>",
+start:"شغّل الروبوت",gl_sys:"النظام",gl_broker:"شركة السمسرة",gl_limit:"حد الفلوس",gl_when:"بيشتغل إمتى",gl_when_v:"أيام البورصة، من الأحد للخميس، 10:00–14:30",change:"غيّر",
+running:"شغّال",paused:"متوقف مؤقتاً",stopped:"متوقف",selling:"بيبيع وبعدين هيقف",add_money:"زوّد الفلوس",change_sys:"غيّر النظام",stop_btn:"أوقف الروبوت",start_btn:"شغّل الروبوت",
+k_using:"المستخدم من الحد",k_invested:"مستثمر",k_gain:"مكسب / خسارة مفتوحة",k_cash:"الكاش في الحساب",own:"اللي عندك",stock:"السهم",shares:"الكمية",price:"السعر",gainloss:"مكسب / خسارة",did:"الروبوت عمل إيه",
+no_stocks:"لسه مفيش أسهم. الروبوت بيشتري لما قواعدك تقول كده.",foot:"خلّي الكمبيوتر شغّال وMo Green مفتوح وقت السوق (10:00–14:30)، وإلا الروبوت مش هيقدر يتداول. آخر فحص: {t}",
+stop_q:"توقف الروبوت؟",stop_sub:"الأوامر المفتوحة هتتلغي الأول. تحب إيه يحصل للأسهم اللي معاه؟",keep:"سيب الأسهم",keep_sub:"الروبوت يقف. الأسهم تفضل في حسابك وإنت تتصرف فيها.",
+sell_all:"بيع كل حاجة",sell_all_sub:"الروبوت يبيع كل أسهمه في الفحص الجاي، وبعدين يقف.",cancel:"إلغاء",stop_robot:"أوقف الروبوت",
+change_q:"تغيّر النظام؟",change_sub:"الروبوت معاه {n} أسهم. تحب إيه يحصل لهم؟",let_new:"خلّي النظام الجديد يديرهم",let_new_sub:"القواعد الجديدة تقرر إمتى تبيعهم.",
+sell_first:"بيعهم الأول",sell_first_sub:"الروبوت يبيعهم، وبعدين يبدأ من جديد بالنظام الجديد.",
+new_key:"الصق مفتاح الـ API الجديد",new_key_sub:"اعمل مفتاح جديد على younit.io، انسخه والصقه هنا. الروبوت هيرجع يشتغل على طول.",save_key:"احفظ المفتاح",
+reconnect:"اتصل تاني",update_key:"حدّث المفتاح",go_real:"حوّل لفلوس حقيقية",steps:["الحساب","الربط","النظام","المراجعة","الحد","التشغيل"]}
+};
+let L = "en", S = {}, draft = null, ready = [], readyPick = 0, picks = {st:"Keep", ch:"Keep"}, limitMode = false, chatMsgs = [];
+const $ = id => document.getElementById(id);
+const t = (k, v={}) => { let s = (T[L][k] ?? T.en[k] ?? k); if (typeof s === "string") for (const [a,b] of Object.entries(v)) s = s.replaceAll("{"+a+"}", b); return s; };
+const egp = n => Math.round(n).toLocaleString("en-US");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+async function api(name, ...args){ try { return await window.pywebview.api[name](...args); } catch(e){ return {ok:false, error:String(e)}; } }
+
+function applyLang(){
+  document.documentElement.lang = L; document.documentElement.dir = L === "ar" ? "rtl" : "ltr";
+  document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
+  document.querySelectorAll("[data-t-html]").forEach(e => e.innerHTML = t(e.dataset.tHtml));
+  $("langBtn").textContent = L === "ar" ? "English" : "العربية";
+  authTab(window._tab || "new"); renderSteps(); renderChips();
+}
+async function toggleLang(){ L = L === "ar" ? "en" : "ar"; await api("set_language", L); applyLang(); refresh(); }
+async function pickLang(l){ L = l; await api("set_language", l); applyLang(); go("signup"); }
+
+const ORDER = ["signup","connect","choose","review","limit","golive"];
+function renderSteps(){
+  const cur = window._screen; const i = (cur === "limit" && limitMode) ? -1 : ORDER.indexOf(cur === "builder" ? "choose" : cur);
+  $("steps").innerHTML = i < 0 ? "" : t("steps").map((s,j) => `<li class="${j<i?'done':j===i?'now':''}"><span>${j<i?'✓':j+1}</span>${s}</li>`).join("");
+}
+function go(name){
+  document.querySelectorAll(".screen").forEach(e => e.classList.remove("on"));
+  $("s-"+name).classList.add("on"); window._screen = name; renderSteps();
+  if (name === "choose") loadReady();
+  if (name === "review") runTest();
+  if (name === "golive") fillGoLive();
+  if (name === "home") refresh();
+  if (name === "builder" && !chatMsgs.length) addMsg("ai", t("ai_hello"));
+}
+
+// ---- sign up / in
+function authTab(which){ window._tab = which;
+  $("tabNew").style.borderColor = which==="new" ? "var(--ink)" : ""; $("tabOld").style.borderColor = which==="old" ? "var(--ink)" : "";
+  $("authTitle").textContent = t(which==="new"?"title_new":"title_old"); $("suBtn").textContent = t(which==="new"?"btn_new":"btn_old");
+  $("nameRow").style.display = which==="new" ? "flex" : "none"; }
+async function doAuth(){
+  $("suErr").textContent = "";
+  const r = window._tab === "new" ? await api("signup", $("suName").value, $("suMobile").value, $("suEmail").value, $("suPass").value)
+                                  : await api("login", $("suEmail").value, $("suPass").value);
+  if (!r.ok) return $("suErr").textContent = r.error; go("connect"); }
+
+// ---- connect
+async function doConnect(){
+  $("cErr").textContent = ""; $("cBtn").disabled = true;
+  const r = await api("connect", $("cTid").value, $("cKey").value, $("cPaper").checked);
+  $("cBtn").disabled = false;
+  if (!r.ok) return $("cErr").textContent = r.error;
+  $("cOk").style.display = "flex"; $("cOk").textContent = t("connected", {cash: egp(r.cash)}) + (r.paper ? t("practice_on") : "");
+  $("cNext").style.display = "inline-flex"; $("dlBox").style.display = "flex"; $("cKey").value = ""; }
+
+// ---- choose
+async function loadReady(){
+  ready = await api("list_ready_systems");
+  $("readyList").innerHTML = (ready||[]).map((s,i) => `<button class="choice ${i===readyPick?'sel':''}" onclick="readyPick=${i};loadReady()"><span class="dot"></span><span><b>${esc(s.name)}</b><br><span class="small">${esc(s.description)}</span></span></button>`).join(""); }
+async function useReady(){ const r = await api("load_code", ready[readyPick].code); if (r.ok){ draft = r; go("review"); } }
+async function useCode(){ $("codeErr").textContent=""; const r = await api("load_code", $("codeIn").value); if (!r.ok) return $("codeErr").textContent = r.error; draft = r; go("review"); }
+async function loadFile(){ $("codeErr").textContent=""; const r = await api("load_file"); if (!r.ok) return $("codeErr").textContent = r.error; draft = r; go("review"); }
+
+// ---- AI builder
+function renderChips(){ $("chips").innerHTML = t("chips").map(c => `<button class="chip" onclick="$('aiIn').value=this.textContent;sendAI()">${esc(c)}</button>`).join(""); }
+function addMsg(who, text){ chatMsgs.push({role: who==="me"?"user":"assistant", content:text}); $("chat").insertAdjacentHTML("beforeend", `<div class="msg ${who}">${esc(text)}</div>`); $("chat").scrollTop = 1e6; }
+async function sendAI(){
+  const text = $("aiIn").value.trim(); if (!text) return; $("aiIn").value = ""; $("aiErr").textContent = "";
+  addMsg("me", text); $("chat").insertAdjacentHTML("beforeend", `<div class="msg ai" id="typing">…</div>`);
+  const r = await api("ai_build", chatMsgs.filter((m,i) => i>0)); $("typing")?.remove();
+  if (!r.ok){ $("aiErr").textContent = r.error; return; }
+  if (r.reply) addMsg("ai", r.reply);
+  if (r.problem) $("aiErr").textContent = r.problem;
+  if (r.rules){ draft = r; showRules($("aiRules"), r.rules); $("aiTest").disabled = false; $("aiSave").disabled = false; } }
+const RK = {"Buys only":"بيشتري بس","Buys when":"بيشتري لما","How much":"بكام","Sells when":"بيبيع لما","Does nothing":"بيقعد كاش"};
+function showRules(el, rules){ el.innerHTML = Object.entries(rules).map(([k,v]) => `<li><b>${esc(L==="ar" ? (RK[k]||k) : k)}</b><span>${v.map(esc).join("<br>")}</span></li>`).join(""); }
+
+// ---- review
+async function runTest(){
+  $("rvOk").checked = false; $("rvGo").disabled = true; $("rvName").textContent = draft?.name || ""; if (draft) showRules($("rvRules"), draft.rules);
+  ["rvFinal","rvDD","rvTrades","rvWin"].forEach(i => $(i).textContent = "…"); $("rvChart").innerHTML = ""; $("rvWait").textContent = "";
+  const r = await api("backtest", "2018-01-01", 10000);
+  if (!r.ok){ $("rvWait").textContent = r.waiting ? t("waiting_prices") : r.error; if (r.waiting) setTimeout(() => window._screen==="review" && runTest(), 20000); return; }
+  const s = r.stats; $("rvFinal").textContent = "EGP " + egp(s.final); $("rvDD").textContent = s.max_drawdown_pct + "%";
+  $("rvTrades").textContent = s.trades; $("rvWin").textContent = s.win_rate_pct + "%";
+  const ys = r.curve.map(p => p[1]), lo = Math.min(...ys), hi = Math.max(...ys), n = ys.length;
+  const pts = ys.map((y,i) => `${(i/(n-1||1)*400).toFixed(1)},${(105 - (y-lo)/((hi-lo)||1)*100).toFixed(1)}`).join(" ");
+  $("rvChart").innerHTML = `<polyline points="${pts}" fill="none" stroke="#00A804" stroke-width="2"/>`; }
+async function useSystem(){
+  if (S.settings?.running && S.positions?.length){ $("chSub").textContent = t("change_sub", {n: S.positions.length}); openM("mChange"); return; }
+  const r = await api("use_system", true); if (r.ok){ await refresh(); S.settings.limit_egp ? go(S.step==="home"?"home":"golive") : openLimit(false); } }
+
+// ---- limit / add money
+async function openLimit(add){
+  limitMode = add; go("limit"); renderSteps();
+  $("limTitle").textContent = t(add?"add_title":"limit_title"); $("limSub").textContent = t(add?"add_sub":"limit_sub");
+  $("limBtn").textContent = t(add?"raise":"confirm_limit"); $("limBack").style.display = add ? "inline" : "none";
+  const cur = S.settings?.limit_egp || 10000; $("limAmt").value = egp(add ? cur*2 : 10000); $("limAmt2").value = "";
+  const quick = add ? [5000,10000,25000].map(v => ["+ "+egp(v), cur+v]) : [5000,10000,25000,50000].map(v => [egp(v), v]);
+  $("limChips").innerHTML = quick.map(([l,v]) => `<button class="chip" onclick="$('limAmt').value='${egp(v)}';perLine()">${l}</button>`).join("");
+  $("limAmt").oninput = perLine; perLine();
+  const c = await api("account_cash"); window._cash = c.ok ? c.cash : null; perLine(); }
+function num(s){ return parseFloat(String(s).replace(/[^\d.]/g,"")) || 0; }
+function perLine(){
+  const a = num($("limAmt").value), sz = S.settings?.system?.sizing || {pct_per_position:20,max_positions:5};
+  $("limPer").innerHTML = "<span>" + t("per", {per: egp(a*sz.pct_per_position/100), n: sz.max_positions}) + "</span>";
+  const c = window._cash; $("limCash").style.display = (c!=null && c < a) ? "flex" : "none";
+  if (c!=null) $("limCash").innerHTML = "<span>" + t("low_cash", {cash: egp(c)}) + "</span>"; }
+async function saveLimit(){ $("limErr").textContent = "";
+  const r = await api("set_limit", num($("limAmt").value), num($("limAmt2").value)); if (!r.ok) return $("limErr").textContent = r.error;
+  await refresh(); go(limitMode || S.step==="home" ? "home" : "golive"); }
+
+// ---- go live
+function fillGoLive(){
+  const st = S.settings || {}; const row = (k,v,link) => `<li><b>${k}</b><span>${esc(v)} ${link?`· <a href="#" onclick="${link};return false">${t("change")}</a>`:""}</span></li>`;
+  $("glList").innerHTML = row(t("gl_sys"), st.system?.name||"", "go('choose')") + row(t("gl_broker"), "EFG Hermes One" + (S.profile?.paper ? t("practice_on") : ""), "go('connect')")
+    + row(t("gl_limit"), "EGP " + egp(st.limit_egp||0), "openLimit(false)") + row(t("gl_when"), t("gl_when_v")); }
+async function goLive(){ const r = await api("go_live"); if (!r.ok) return $("glErr").textContent = r.error; go("home"); }
+
+// ---- home
+function openM(id){ $(id).classList.add("on"); } function closeM(){ document.querySelectorAll(".modal").forEach(m => m.classList.remove("on")); }
+function pick(g, v){ picks[g] = v; $(g+"Keep").classList.toggle("sel", v==="Keep"); $(g+"Sell").classList.toggle("sel", v==="Sell"); }
+function openStop(){ if (!S.settings.running) return goLive(); openM("mStop"); }
+async function doStop(){ await api("stop", picks.st === "Sell"); closeM(); refresh(); }
+async function doChange(){ const r = await api("use_system", picks.ch === "Keep"); closeM(); if (r.ok) go("home"); }
+async function doKey(){ $("nkErr").textContent=""; const r = await api("update_key", $("nkKey").value); if (!r.ok) return $("nkErr").textContent = r.error; $("nkKey").value=""; closeM(); refresh(); }
+async function alertAction(a){ if (a === "update_key") openM("mKey"); if (a === "reconnect"){ await api("reconnect"); refresh(); } }
+function renderHome(){
+  const s = S.status, st = S.settings; const state = s.pause ? "paused" : (s.state==="running" ? "running" : s.state?.startsWith("selling") ? "selling" : "stopped");
+  const col = {running:["var(--green-bg)","#00582C"], paused:["var(--red-bg)","#8E1D13"], stopped:["var(--soft)","#3D4A45"], selling:["var(--amber-bg)","#6B4A00"]}[state];
+  $("hStatus").style.background = col[0]; $("hStatus").style.color = col[1]; $("hStatus").textContent = "● " + t(state);
+  $("hSys").innerHTML = `<b>${esc(st.system?.name||"")}</b> · ${t("gl_limit")} EGP ${egp(st.limit_egp)}`;
+  $("hPaper").innerHTML = S.profile?.paper ? `${t("practice_on").replace(" · ","")} · <a href="#" onclick="go('connect');return false">${t("go_real")}</a>` : "";
+  $("hStop").textContent = st.running ? t("stop_btn") : t("start_btn");
+  const cls = {red:"b-red", amber:"b-amber", info:"b-info"};
+  $("hAlerts").innerHTML = S.alerts.map(a => `<div class="banner ${cls[a.level]||'b-info'}" role="alert"><span class="grow"><b>${esc(a.title)}</b> ${esc(a.text)}</span>${a.action?`<button class="btn" style="min-height:40px;background:var(--ink);color:#fff" onclick="alertAction('${a.action}')">${t(a.action)}</button>`:""}</div>`).join("");
+  $("hLog").innerHTML = S.log.map(l => `<li class="${l.kind==='red'?'neg':''}" style="font-weight:400"><i>${esc(l.at.slice(5,16).replace("T"," "))}</i>${esc(l.text)}</li>`).join("");
+  $("hFoot").textContent = t("foot", {t: (s.last_check||"–").slice(11,16)}); }
+async function renderHoldings(){
+  const h = await api("holdings_view"); if (!h.ok) return;
+  $("kUsing").textContent = `EGP ${egp(h.using)} / ${egp(h.limit)}`; $("kInv").textContent = "EGP " + egp(h.invested);
+  $("kGain").textContent = (h.open_gain>=0?"+":"−") + "EGP " + egp(Math.abs(h.open_gain)); $("kGain").className = h.open_gain>=0?"pos":"neg"; $("kCash").textContent = "EGP " + egp(h.cash);
+  $("hRows").innerHTML = h.rows.length ? h.rows.map(r => `<tr><td><b>${esc(r.symbol)}</b></td><td class="n">${r.qty}</td><td class="n">${r.price.toFixed(2)}</td><td class="n ${r.gain>=0?'pos':'neg'}">${r.gain>=0?"+":"−"}${egp(Math.abs(r.gain))}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="small">${t("no_stocks")}</td></tr>`; }
+
+// ---- refresh loop
+async function refresh(){
+  const s = await api("get_state"); if (!s || s.ok === false) return; S = s;
+  const d = s.download; if (d.total){ $("dlText").textContent = d.running ? t("dl", {done:d.done, total:d.total}) : t("dl_done"); $("dlBar").style.width = (d.done/d.total*100)+"%"; }
+  if (window._screen === "home") { renderHome(); renderHoldings(); } }
+window.addEventListener("pywebviewready", async () => {
+  const s = await api("get_state"); S = s; L = s.profile?.lang || "en"; applyLang();
+  if (s.step === "limit") openLimit(false); else go(s.step);
+  setInterval(refresh, 15000); });
+</script>
+</body>
+</html>

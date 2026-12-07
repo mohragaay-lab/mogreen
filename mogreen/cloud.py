@@ -1,0 +1,63 @@
+"""Talk to Mo Green's small cloud service: accounts and the AI builder.
+Nothing about your broker or your money is ever sent here."""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+
+def _log(text: str) -> None:
+    """Keep a note of cloud problems in the app folder, to help fix them."""
+    try:
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
+        d = base / "MoGreen"
+        d.mkdir(parents=True, exist_ok=True)
+        with open(d / "cloud_errors.log", "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + "\n")
+    except OSError:
+        pass
+
+
+class Cloud:
+    def __init__(self, base_url: str, timeout: float = 60):
+        self.base = base_url.rstrip("/")
+        self.timeout = timeout
+
+    def _post(self, path: str, body: dict, token: str | None = None) -> dict:
+        req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", "User-Agent": "MoGreen/1.0"})
+        if token:
+            req.add_header("Authorization", f"Bearer {token}")
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                return json.loads(r.read().decode())
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode(errors="replace")
+            try:
+                out = json.loads(raw)
+                out.setdefault("ok", False)
+                return out
+            except Exception:  # noqa: BLE001  not our JSON: the service itself had a problem
+                _log(f"{path} HTTP {e.code}: {raw[:300]}")
+                return {"ok": False, "kind": "server", "error": f"The online service had a problem (code {e.code}). Try again later."}
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            _log(f"{path} network: {e}")
+            return {"ok": False, "kind": "network", "error": "No internet connection. Try again in a minute."}
+
+    def signup(self, name, mobile, email, password):
+        r = self._post("/api/signup", {"name": name, "mobile": mobile, "email": email, "password": password})
+        if not r.get("ok") and r.get("kind") in ("server", "network"):
+            # Don't block anyone: keep the account on this PC and carry on.
+            return {"ok": True, "token": None, "offline": True}
+        return r
+
+    def login(self, email, password):
+        return self._post("/api/login", {"email": email, "password": password})
+
+    def build(self, token, messages):
+        return self._post("/api/build", {"messages": messages}, token)

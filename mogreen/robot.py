@@ -1,0 +1,586 @@
+"""The live robot. Follows the system with the 34 safety rules from the rulebook.
+
+Two rules sit above everything:
+1. The broker is the truth: before acting, the robot syncs with the real
+   stocks, cash and orders in the account.
+2. Selling comes before buying: when in doubt it stops buying and keeps trying to sell.
+
+Daily rhythm (Cairo time, Sunday to Thursday):
+- Before 10:00 or after 15:00: price history is topped up (yesterday's candle).
+- From 10:15: the day's plan is made from yesterday's close (same timing as the backtest).
+- 10:30 to 14:15: orders are placed and followed every few minutes.
+- From 14:20: open buy orders are cancelled; misses are noted for one retry tomorrow.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import time
+import uuid
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from .backtest import STAMP_PCT
+from .broker import Broker, BrokerError
+from .strategy import Evaluator
+
+CAIRO = ZoneInfo("Africa/Cairo")
+KEY_LIFE_DAYS = 7
+ORDER_GAP_SECONDS = 16  # the broker allows 4 new orders a minute
+PLAN_AT = (10, 15)
+TRADE_FROM, TRADE_UNTIL, CLOSE_AT = (10, 30), (14, 15), (14, 20)
+
+
+def now_cairo() -> datetime:
+    return datetime.now(CAIRO)
+
+
+def is_trading_day(d: date) -> bool:
+    return d.weekday() in (6, 0, 1, 2, 3)  # Sun..Thu (holidays come from the broker)
+
+
+def round_price(p: float, places: int = 2) -> float:
+    return math.floor(p * 10**places + 1e-9) / 10**places
+
+
+class State:
+    """Everything the robot remembers, saved to one file after each change."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.d = {
+            "settings": {"limit_egp": 0.0, "system": None, "key_created": None, "running": False,
+                         "commission_pct": 0.15},
+            "positions": {},  # symbol -> {qty, entry_price, entry_date}
+            "orders": {},  # our id -> order record
+            "plan": None,
+            "carry_buys": [],
+            "status": {"state": "stopped", "pause": None, "fails": 0, "last_check": None,
+                       "market": None, "offline_since": None},
+            "alerts": {},
+            "log": [],
+        }
+        if self.path.exists():
+            self.d.update(json.loads(self.path.read_text(encoding="utf-8")))
+
+    def save(self) -> None:
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.d, indent=1, default=str), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def __getitem__(self, k):
+        return self.d[k]
+
+    def __setitem__(self, k, v):
+        self.d[k] = v
+
+
+class Robot:
+    def __init__(self, state: State, broker: Broker | None, history=None, clock=now_cairo,
+                 sleep=time.sleep):
+        self.st = state
+        self.b = broker
+        self.history = history
+        self.clock = clock
+        self.sleep = sleep
+        self._last_order_at = 0.0
+
+    # ------------------------------------------------------------ messages
+    def log(self, text: str, kind: str = "info") -> None:
+        self.st["log"].insert(0, {"at": self.clock().isoformat(timespec="minutes"), "text": text,
+                                  "kind": kind})
+        del self.st["log"][500:]
+
+    def alert(self, key: str, level: str, title: str, text: str = "", action: str | None = None) -> None:
+        self.st["alerts"][key] = {"level": level, "title": title, "text": text, "action": action}
+
+    def clear(self, key: str) -> None:
+        self.st["alerts"].pop(key, None)
+
+    @property
+    def system(self) -> dict:
+        return self.st["settings"]["system"]
+
+    @property
+    def cost(self) -> float:
+        return (self.st["settings"]["commission_pct"] + STAMP_PCT) / 100
+
+    # ------------------------------------------------------------ user actions
+    def start(self) -> None:
+        self.st["settings"]["running"] = True
+        self.st["status"].update(state="running", pause=None, fails=0)
+        self.log("Robot started.")
+        self.st.save()
+
+    def stop(self, sell_everything: bool) -> None:
+        """Stop button: cancel open orders, then keep or sell the stocks."""
+        for o in self._open_records():
+            if o.get("order_id"):
+                try:
+                    self.b.cancel(o["order_id"])
+                except BrokerError:
+                    pass
+            o["status"] = "cancelled"
+        if sell_everything:
+            self.st.d["plan"] = self._new_plan(self.clock().date())
+            self.st["plan"]["sells"] = [{"symbol": s, "reason": "you stopped the robot"}
+                                         for s in self.st["positions"]]
+            self.st["status"]["state"] = "selling_then_stop"
+            self.log("Stopping: selling everything first.")
+        else:
+            self.st["settings"]["running"] = False
+            self.st["status"]["state"] = "stopped"
+            self.log("Robot stopped. Your stocks stay in your account.")
+        self.st.save()
+
+    def change_system(self, system: dict, keep_holdings: bool) -> None:
+        if not keep_holdings and self.st["positions"]:
+            self.stop(sell_everything=True)
+            self.st["status"]["state"] = "selling_then_switch"
+        self.st["settings"]["system"] = system
+        self.st.d["plan"] = None if keep_holdings else self.st["plan"]
+        self.log(f"System changed to {system['name']}.")
+        self.st.save()
+
+    def set_limit(self, amount: float) -> None:
+        old = self.st["settings"]["limit_egp"]
+        self.st["settings"]["limit_egp"] = float(amount)
+        self.log(f"Money limit changed from EGP {old:,.0f} to EGP {amount:,.0f}.")
+        self.st.save()
+
+    def set_key(self, created: date) -> None:
+        self.st["settings"]["key_created"] = str(created)
+        self.clear("key")
+        if self.st["status"]["pause"] == "key":
+            self.st["status"].update(pause=None, state="running" if self.st["settings"]["running"] else "stopped")
+        self.st.save()
+
+    # ------------------------------------------------------------ main loop
+    def tick(self) -> None:
+        """Run one check. The program calls this every few minutes."""
+        st, now = self.st, self.clock()
+        prev = st["status"].get("last_check")
+        st["status"]["last_check"] = now.isoformat(timespec="minutes")
+        if prev and st["settings"]["running"] and is_trading_day(now.date()):
+            gap_from = max(datetime.fromisoformat(prev), now.replace(hour=10, minute=0, second=0, microsecond=0))
+            if (now - gap_from) > timedelta(minutes=30) and (now.hour, now.minute) <= (14, 30):
+                self.log(f"Robot was offline {gap_from:%H:%M}–{now:%H:%M}. Checking your positions now.", "amber")
+        self._key_reminder(now.date())
+        if not st["settings"]["running"] or st["settings"]["system"] is None:
+            st.save()
+            return
+        demo = getattr(self.b, "demo", False)  # demo broker: trades at any hour, for trying things out
+        if not demo and (not is_trading_day(now.date()) or (now.hour, now.minute) < (10, 0)
+                         or (now.hour, now.minute) >= (14, 30)):
+            st["status"]["market"] = "closed"
+            st.save()
+            return
+        try:
+            if not self.b.market_open():
+                st["status"]["market"] = "closed"
+                self.alert("market", "info", "Market closed today.")
+                st.save()
+                return
+            st["status"]["market"] = "open"
+            self.clear("market")
+            self._sync()
+            self._connected_ok()
+            hm = (11, 0) if demo else (now.hour, now.minute)
+            plan = st["plan"]
+            if (plan is None or plan["date"] != str(now.date())) and hm >= PLAN_AT:
+                self._make_plan(now.date())
+            if TRADE_FROM <= hm < TRADE_UNTIL and st["plan"]:
+                self._do_sells()
+                if st["status"]["pause"] is None and st["status"]["state"] == "running":
+                    self._do_buys()
+            if hm >= CLOSE_AT and st["plan"] and not st["plan"].get("closed"):
+                self._end_of_day()
+        except BrokerError as exc:
+            self._handle_error(exc)
+        st.save()
+
+    # ------------------------------------------------------------ problems
+    def _handle_error(self, exc: BrokerError) -> None:
+        s = self.st["status"]
+        if exc.kind == "key":
+            s["pause"] = "key"
+            s["state"] = "paused"
+            self.alert("key", "red", "Your API key stopped working.",
+                       "Make a new key on younit.io and paste it here. Nothing trades until then.", "update_key")
+            self.log("Paused: the API key stopped working.", "red")
+        elif exc.kind in ("unreachable", "other", "device"):
+            s["fails"] += 1
+            if s["fails"] >= 2 and s["pause"] != "unreachable":
+                s["pause"] = "unreachable"
+                s["state"] = "paused"
+                s["offline_since"] = self.clock().isoformat(timespec="minutes")
+                self.alert("unreachable", "red", "Robot paused: can't reach your broker.",
+                           "No new buys until it's back. It keeps trying to sell.", "reconnect")
+                self.log("Paused: couldn't reach your broker.", "red")
+        else:
+            self.log(f"Broker said: {exc}", "amber")
+
+    def _connected_ok(self) -> None:
+        s = self.st["status"]
+        if s["pause"] == "unreachable":
+            self.log(f"Back online (offline since {s['offline_since']}). Checked your positions.")
+            self.clear("unreachable")
+            s.update(pause=None, state="running", offline_since=None)
+        s["fails"] = 0
+
+    def _key_reminder(self, today: date) -> None:
+        kc = self.st["settings"].get("key_created")
+        if not kc:
+            return
+        age = (today - date.fromisoformat(kc)).days
+        left = KEY_LIFE_DAYS - age
+        if left <= 0:
+            self.alert("key", "red", "Your API key has expired.",
+                       "Make a new key on younit.io and paste it here.", "update_key")
+        elif left <= 2:
+            self.alert("key", "amber", f"Your API key expires in {left} day{'s' if left > 1 else ''}.",
+                       "Renew it now so the robot doesn't stop. It takes 1 minute.", "update_key")
+        else:
+            self.clear("key")
+
+    # ------------------------------------------------------------ sync with broker
+    def _open_records(self) -> list[dict]:
+        return [o for o in self.st["orders"].values() if o["status"] in ("open", "partial", "unknown", "sending")]
+
+    def _sync(self) -> None:
+        """The broker is the truth. Update orders, then our share counts."""
+        open_now = {o.order_id: o for o in self.b.open_orders()}
+        recs = self._open_records()
+        if any(not r.get("order_id") for r in recs):
+            hold = self.b.holdings()
+        for rec in recs:
+            if not rec.get("order_id"):
+                self._resolve_unknown(rec, hold, open_now)
+                continue
+            info = self.b.order(rec["order_id"])
+            new_fill = max(0, info.filled - rec.get("filled", 0))
+            if new_fill:
+                self._apply_fill(rec, new_fill, info.price or rec["price"])
+            if info.status == "filled" and rec.get("filled", 0) < rec["qty"]:
+                self._apply_fill(rec, rec["qty"] - rec.get("filled", 0), info.price or rec["price"])
+            rec["status"] = info.status if info.status != "unknown" else rec["status"]
+            if info.status == "rejected":
+                self.log(f"{rec['side'].title()} {rec['symbol']} rejected by the broker.", "amber")
+        # Our share counts can't be more than what's really in the account.
+        hold = self.b.holdings()
+        for sym, p in list(self.st["positions"].items()):
+            real = hold.get(sym)
+            real_qty = real.qty if real else 0
+            if real and real.suspended:
+                self.alert(f"susp-{sym}", "red", f"{sym} is suspended.",
+                           "The robot can't sell it until trading resumes, and won't buy more.")
+            if real_qty < p["qty"]:
+                if real_qty == 0:
+                    del self.st["positions"][sym]
+                    self.log(f"{sym} sold by you (no longer in your account).")
+                else:
+                    p["qty"] = real_qty
+                    self.log(f"{sym}: you have fewer shares than the robot bought. Now managing {real_qty}.")
+            elif real_qty > p["qty"]:
+                key = f"extra-{sym}"
+                if key not in self.st["alerts"]:
+                    self.alert(key, "info", f"More {sym} shares than the robot bought.",
+                               "The robot only manages its own shares. The extra ones are yours.")
+
+    def _resolve_unknown(self, rec: dict, hold, open_now) -> None:
+        """Order sent but we never got its id (connection dropped). Never resend blindly."""
+        match = [o for o in open_now.values() if o.symbol == rec["symbol"] and o.side == rec["side"]
+                 and o.qty == rec["qty"]]
+        if match:
+            rec.update(order_id=match[0].order_id, status=match[0].status)
+            self.log(f"Checked with the broker: your {rec['side']} order for {rec['symbol']} did go through.")
+            return
+        before = rec.get("qty_before", 0)
+        real = hold.get(rec["symbol"])
+        real_qty = real.qty if real else 0
+        if rec["side"] == "buy" and real_qty >= before + rec["qty"]:
+            self._apply_fill(rec, rec["qty"], rec["price"])
+            rec["status"] = "filled"
+            self.log(f"Checked with the broker: bought {rec['qty']} {rec['symbol']}.")
+        elif rec["side"] == "sell" and real_qty <= before - rec["qty"]:
+            self._apply_fill(rec, rec["qty"], rec["price"])
+            rec["status"] = "filled"
+        else:
+            rec["status"] = "failed"  # safe to try again
+            self.log(f"Checked with the broker: the {rec['side']} order for {rec['symbol']} didn't go through.")
+
+    def _apply_fill(self, rec: dict, qty: int, price: float) -> None:
+        rec["filled"] = rec.get("filled", 0) + qty
+        sym, pos = rec["symbol"], self.st["positions"]
+        if rec["side"] == "buy":
+            p = pos.get(sym, {"qty": 0, "entry_price": price, "entry_date": str(self.clock().date())})
+            total = p["qty"] + qty
+            p["entry_price"] = (p["entry_price"] * p["qty"] + price * qty) / total
+            p["qty"] = total
+            pos[sym] = p
+            self.log(f"Bought {qty} {sym} at EGP {price:,.2f}. Your rule: {rec.get('reason', 'buy signal')}.", "green")
+        else:
+            p = pos.get(sym)
+            if p:
+                pnl = qty * (price * (1 - self.cost) - p["entry_price"] * (1 + self.cost))
+                p["qty"] -= qty
+                if p["qty"] <= 0:
+                    del pos[sym]
+                sign = "+" if pnl >= 0 else "−"
+                self.log(f"Sold {qty} {sym} at EGP {price:,.2f}, {sign}EGP {abs(pnl):,.0f}. "
+                         f"Your rule: {rec.get('reason', 'sell signal')}.", "green" if pnl >= 0 else "red")
+            self.clear(f"stuck-{sym}")
+
+    # ------------------------------------------------------------ the day's plan
+    def _new_plan(self, d: date) -> dict:
+        return {"date": str(d), "sells": [], "buys": [], "closed": False}
+
+    def _make_plan(self, today: date) -> None:
+        s = self.system
+        old = self.st["plan"] or {}
+        plan = self._new_plan(today)
+        # Sells that didn't finish yesterday carry over first.
+        done = {o["symbol"] for o in self.st["orders"].values() if o["side"] == "sell" and o["status"] == "filled"}
+        for x in old.get("sells", []):
+            if x["symbol"] in self.st["positions"] and x["symbol"] not in done:
+                plan["sells"].append(x)
+        if self.history is None:
+            self.st.d["plan"] = plan
+            return
+        if getattr(self.history, "fresh_on", str(today)) != str(today):
+            plan["date"] = "waiting_for_prices"  # sells from yesterday still go ahead
+            self.st.d["plan"] = plan
+            return
+        syms = sorted(set(self.history.universe()) | set(self.st["positions"]))
+        data = self.history.load_all(syms)
+        market = None
+        if s.get("market_filter"):
+            mdf = self.history.load(s["market_filter"]["symbol"])
+            market = mdf if len(mdf) else None
+        data = {k: v[v.index.date < today] for k, v in data.items()}
+        if market is not None:
+            market = market[market.index.date < today]
+        last_days = [df.index[-1] for df in data.values() if len(df)]
+        if not last_days:
+            self.log("No price history yet. Waiting for the download.", "amber")
+            return
+        day = max(last_days)
+        if (today - day.date()).days > 5:
+            self.log("Price history is out of date. Waiting for the update before trading.", "amber")
+            return
+        ev = Evaluator(s, data, market)
+        held = set(self.st["positions"])
+        sig = ev.signals_on(day, held)
+        planned = {x["symbol"] for x in plan["sells"]}
+
+        def add_sell(sym, reason):
+            if sym not in planned:
+                plan["sells"].append({"symbol": sym, "reason": reason})
+                planned.add(sym)
+
+        if s.get("market_filter") and not sig["market_ok"]:
+            for sym in held:
+                add_sell(sym, "market is in a downtrend")
+            self.alert("downtrend", "info", "Waiting: market is in a downtrend.",
+                       "Your system keeps cash until the market turns up.")
+        else:
+            self.clear("downtrend")
+        for sym in sig["sell"]:
+            add_sell(sym, "sell rule")
+        for sym, p in self.st["positions"].items():
+            df = data.get(sym)
+            if df is None or day not in df.index:
+                continue
+            c = float(df.at[day, "close"])
+            if s.get("stop_loss_pct") and c <= p["entry_price"] * (1 - s["stop_loss_pct"] / 100):
+                add_sell(sym, f"stop loss ({s['stop_loss_pct']:g}%)")
+            if s.get("take_profit_pct") and c >= p["entry_price"] * (1 + s["take_profit_pct"] / 100):
+                add_sell(sym, f"take profit ({s['take_profit_pct']:g}%)")
+            if s.get("max_hold_days"):
+                held_days = len(df[df.index >= str(p["entry_date"])])
+                if held_days >= s["max_hold_days"]:
+                    add_sell(sym, f"held {s['max_hold_days']} days")
+        # Buys: yesterday's misses get one retry, then today's signals by strength.
+        slots = s["sizing"]["max_positions"] - len(held) + len(planned & held)
+        buys = []
+        for c in self.st["carry_buys"]:
+            if slots > 0 and c["symbol"] not in held:
+                buys.append({**c, "retry": True})
+                slots -= 1
+        self.st["carry_buys"] = []
+        for sym in sig["buy"]:
+            if any(b["symbol"] == sym for b in buys):
+                continue
+            if slots <= 0:
+                self.log(f"Skipped {sym}: no free slot (already holding {s['sizing']['max_positions']} stocks).")
+                continue
+            close = float(data[sym].at[day, "close"])
+            buys.append({"symbol": sym, "signal_close": close, "retry": False})
+            slots -= 1
+        plan["buys"] = buys
+        self.st.d["plan"] = plan
+        if plan["sells"] or plan["buys"]:
+            self.log(f"Today's plan: sell {len(plan['sells'])}, buy {len(plan['buys'])}.")
+
+    # ------------------------------------------------------------ orders
+    def _pace(self) -> None:
+        wait = ORDER_GAP_SECONDS - (time.monotonic() - self._last_order_at)
+        if wait > 0:
+            self.sleep(wait)
+        self._last_order_at = time.monotonic()
+
+    def _has_open(self, sym: str, side: str) -> bool:
+        return any(o["symbol"] == sym and o["side"] == side for o in self._open_records())
+
+    def _send(self, side: str, sym: str, qty: int, price: float, reason: str) -> None:
+        held = self.st["positions"].get(sym, {}).get("qty", 0)
+        oid = str(uuid.uuid4())[:8]
+        rec = {"id": oid, "side": side, "symbol": sym, "qty": qty, "price": price, "reason": reason,
+               "status": "sending", "filled": 0, "qty_before": held, "date": str(self.clock().date()),
+               "order_id": None}
+        self.st["orders"][oid] = rec
+        self.st.save()  # remember the intent before sending, in case we crash mid-send
+        self._pace()
+        fn = self.b.buy_limit if side == "buy" else self.b.sell_limit
+        for attempt in (1, 2):
+            try:
+                rec["order_id"] = fn(sym, qty, price)
+                rec["status"] = "open"
+                return
+            except BrokerError as exc:
+                if exc.kind == "invalid" and attempt == 1:
+                    price = round_price(price, 1)  # fix the price step and try once more
+                    rec["price"] = price
+                    continue
+                if exc.kind in ("unreachable", "other", "device"):
+                    rec["status"] = "unknown"  # don't resend: check with the broker next time
+                    raise
+                rec["status"] = "failed"
+                if exc.kind == "no_cash":
+                    self.log(f"Skipped {sym}: not enough cash.")
+                elif exc.kind == "key":
+                    raise
+                else:
+                    self.log(f"{side.title()} {sym} rejected: {exc}", "amber")
+                return
+
+    def _do_sells(self) -> None:
+        plan = self.st["plan"]
+        hold = None
+        for x in plan["sells"]:
+            sym = x["symbol"]
+            p = self.st["positions"].get(sym)
+            if p is None or self._has_open(sym, "sell"):
+                continue
+            if hold is None:
+                hold = self.b.holdings()
+            real = hold.get(sym)
+            qty = min(p["qty"], real.sellable if real else 0)
+            if qty <= 0:
+                continue  # shares not settled yet, or suspended: try next check
+            q = self.b.quote(sym)
+            if q.min_price and q.last <= q.min_price:
+                self.alert(f"stuck-{sym}", "red", f"Trying to sell {sym}: not done yet.",
+                           "It's at limit-down. The robot keeps trying, and tries again at the next open.")
+                if not x.get("stuck_logged"):
+                    self.log(f"Tried to sell {sym}: at limit-down, not sold.", "red")
+                    x["stuck_logged"] = True
+                continue
+            price = max(q.min_price or 0, round_price(q.last * 0.99))
+            self._send("sell", sym, qty, price, x["reason"])
+        if self.st["status"]["state"] in ("selling_then_stop", "selling_then_switch") and not self.st["positions"]:
+            if self.st["status"]["state"] == "selling_then_stop":
+                self.st["settings"]["running"] = False
+                self.st["status"]["state"] = "stopped"
+                self.log("Everything sold. Robot stopped.")
+            else:
+                self.st["status"]["state"] = "running"
+
+    def _robot_value(self, quotes: dict[str, float]) -> float:
+        return sum(p["qty"] * quotes.get(s, p["entry_price"]) for s, p in self.st["positions"].items())
+
+    def _do_buys(self) -> None:
+        plan, s = self.st["plan"], self.system
+        limit = self.st["settings"]["limit_egp"]
+        pending = [b for b in plan["buys"] if not b.get("done")]
+        if not pending:
+            return
+        cash = self.b.cash()
+        reserved = sum(o["qty"] * o["price"] * (1 + self.cost) for o in self._open_records() if o["side"] == "buy")
+        free_cash = max(0.0, cash - reserved)
+        invested = self._robot_value({})
+        if invested >= limit:
+            self.alert("over_limit", "amber", "Over your limit: no new buys for now.",
+                       "The robot won't sell to get under it. It buys again once sells bring it back under.")
+            return
+        self.clear("over_limit")
+        usable = min(limit, invested + reserved + free_cash)
+        if usable < limit:
+            self.alert("cash", "info", f"Your account has EGP {cash:,.0f}.",
+                       f"The robot uses only that. Add money to your broker account and it will use it, "
+                       f"up to your EGP {limit:,.0f} limit.")
+        else:
+            self.clear("cash")
+        per = usable * s["sizing"]["pct_per_position"] / 100
+        for b in pending:
+            sym = b["symbol"]
+            if sym in self.st["positions"] or self._has_open(sym, "buy"):
+                b["done"] = True
+                continue
+            q = self.b.quote(sym)
+            if q.max_price and q.last >= q.max_price:
+                self.log(f"Skipped {sym}: at limit-up.")
+                b["done"] = True
+                continue
+            if b.get("retry"):
+                cap = b["signal_close"] * (1 + s["orders"]["retry_max_pct"] / 100)
+                if q.last > cap:
+                    self.log(f"Missed {sym}: price moved away.")
+                    b["done"] = True
+                    continue
+            px = round_price(b["signal_close"] * (1 + s["orders"]["buy_limit_pct_above_close"] / 100))
+            if q.max_price:
+                px = min(px, q.max_price)
+            if q.min_price and px < q.min_price:
+                self.log(f"Skipped {sym}: price fell far below the signal.")
+                b["done"] = True
+                continue
+            spend = min(per, free_cash / (1 + self.cost))
+            if spend < s["sizing"]["min_trade_egp"]:
+                why = "not enough cash" if free_cash < per else "amount too small"
+                self.log(f"Skipped {sym}: {why}.")
+                b["done"] = True
+                continue
+            qty = math.floor(spend / px)
+            if qty <= 0:
+                b["done"] = True
+                continue
+            b["done"] = True
+            self._send("buy", sym, qty, px, "buy signal" if not b.get("retry") else "buy signal (retry)")
+            free_cash -= qty * px * (1 + self.cost)
+
+    def _end_of_day(self) -> None:
+        """Cancel open buys at the close; misses get one retry tomorrow. Sells keep going tomorrow."""
+        plan = self.st["plan"]
+        for rec in self._open_records():
+            if rec["side"] == "buy" and rec.get("order_id") and rec["date"] == plan["date"]:
+                try:
+                    self.b.cancel(rec["order_id"])
+                except BrokerError:
+                    pass
+                if rec.get("filled", 0) == 0:
+                    rec["status"] = "cancelled"
+                    b = next((x for x in plan["buys"] if x["symbol"] == rec["symbol"]), None)
+                    if b and not b.get("retry"):
+                        self.st["carry_buys"].append({"symbol": rec["symbol"], "signal_close": b["signal_close"]})
+                        self.log(f"Missed {rec['symbol']}: price moved away. Order cancelled at the close. "
+                                 "Will try once more tomorrow.")
+                    else:
+                        self.log(f"Missed {rec['symbol']}: price moved away.")
+                else:
+                    rec["status"] = "partial_done"
+                    self.log(f"Bought {rec['filled']} of {rec['qty']} {rec['symbol']}. Cancelled the rest at the close.")
+        plan["closed"] = True

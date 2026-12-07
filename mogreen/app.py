@@ -1,0 +1,419 @@
+"""Mo Green desktop program: the bridge between the screens (ui/index.html) and the robot.
+
+Every public method of `Api` can be called from the screens with
+`await window.pywebview.api.<name>(...)`. Methods return plain dicts.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import traceback
+from datetime import date
+from pathlib import Path
+
+from . import system as S
+from .backtest import run as run_backtest
+from .broker import BrokerError, EFGBroker
+from .data import History, liquid_symbols
+from .messages import to_arabic
+from .robot import Robot, State, now_cairo
+
+APP_NAME = "Mo Green"
+VERSION = "1.0.0"
+CLOUD_URL = os.environ.get("MOGREEN_CLOUD", "https://mogreen-api.YOUR-ACCOUNT.workers.dev")
+TICK_SECONDS = 300  # check every 5 minutes
+KEYRING_SERVICE = "MoGreen"
+
+
+def app_dir() -> Path:
+    base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
+    d = base / "MoGreen"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def resource(rel: str) -> Path:
+    """Files shipped with the program (works inside the packaged .exe too)."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    return base / rel
+
+
+def ready_systems() -> list[dict]:
+    out = []
+    for f in sorted((resource("systems")).glob("*.json")):
+        out.append(S.load(json.loads(f.read_text(encoding="utf-8"))))
+    return out
+
+
+# ----------------------------------------------------------------- secrets
+def save_secret(name: str, value: str) -> None:
+    import keyring  # Windows Credential Manager: the key never leaves this computer
+
+    keyring.set_password(KEYRING_SERVICE, name, value)
+
+
+def load_secret(name: str) -> str | None:
+    try:
+        import keyring
+
+        return keyring.get_password(KEYRING_SERVICE, name)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+class Api:
+    def __init__(self, folder: Path | None = None, broker_factory=EFGBroker, cloud=None):
+        self.dir = folder or app_dir()
+        self.st = State(self.dir / "state.json")
+        self.profile_path = self.dir / "profile.json"
+        self.profile = json.loads(self.profile_path.read_text("utf-8")) if self.profile_path.exists() else {}
+        self.history = History(self.dir / "prices")
+        self.broker_factory = broker_factory
+        self.cloud = cloud
+        self.broker = None
+        self.robot = Robot(self.st, None, self.history)
+        self.lock = threading.RLock()
+        self.download = {"running": False, "done": 0, "total": 0, "error": None, "finished_on": None}
+        self.draft_system = None
+        self.window = None
+
+    # ------------------------------------------------------------ helpers
+    def _save_profile(self) -> None:
+        self.profile_path.write_text(json.dumps(self.profile, indent=1), "utf-8")
+
+    def _ok(self, **kw) -> dict:
+        return {"ok": True, **kw}
+
+    def _err(self, msg: str, **kw) -> dict:
+        return {"ok": False, "error": msg, **kw}
+
+    def _connect_saved(self) -> bool:
+        if self.broker is not None:
+            return True
+        tid, key = self.profile.get("trading_id"), load_secret("api_key")
+        if not (tid and key):
+            return False
+        try:
+            self.broker = self.broker_factory(tid, key, paper=self.profile.get("paper", False))
+            self.robot.b = self.broker
+            self.history.client = self.broker.c if hasattr(self.broker, "c") else None
+            return True
+        except BrokerError:
+            return False
+
+    # ------------------------------------------------------------ onboarding
+    def get_state(self) -> dict:
+        """Everything the screens need, in one call."""
+        with self.lock:
+            st = self.st.d
+            step = "welcome"
+            if self.profile.get("lang"):
+                step = "signup"
+            if self.profile.get("email"):
+                step = "connect"
+            if self.profile.get("trading_id"):
+                step = "choose"
+            if st["settings"]["system"]:
+                step = "limit" if not st["settings"]["limit_egp"] else "golive"
+            if st["settings"]["running"] or st["status"]["state"] != "stopped" or self.profile.get("went_live"):
+                step = "home"
+            ar = self.profile.get("lang") == "ar"
+            tr = to_arabic if ar else (lambda x: x)
+            alerts = [{**a, "title": tr(a["title"]), "text": tr(a["text"])} for a in st["alerts"].values()]
+            log = [{**x, "text": tr(x["text"])} for x in st["log"][:60]]
+            positions = []
+            for sym, p in st["positions"].items():
+                positions.append({"symbol": sym, **p})
+            return {
+                "step": step, "version": VERSION, "profile": {k: v for k, v in self.profile.items() if k != "token"},
+                "settings": {k: v for k, v in st["settings"].items()}, "status": st["status"],
+                "alerts": alerts, "alert_keys": list(st["alerts"].keys()),
+                "log": log, "positions": positions, "plan": st["plan"],
+                "download": self.download, "now": now_cairo().isoformat(timespec="minutes"),
+            }
+
+    def set_language(self, lang: str) -> dict:
+        self.profile["lang"] = "ar" if lang == "ar" else "en"
+        self._save_profile()
+        return self._ok()
+
+    def signup(self, name: str, mobile: str, email: str, password: str) -> dict:
+        name, email, mobile = name.strip(), email.strip().lower(), mobile.strip()
+        if not name or "@" not in email or len(mobile) < 10:
+            return self._err("Please fill in your name, a valid email and your mobile number.")
+        if len(password) < 8 or not any(c.isdigit() for c in password):
+            return self._err("Use at least 8 characters, with at least one number.")
+        if self.cloud:
+            r = self.cloud.signup(name, mobile, email, password)
+            if not r.get("ok"):
+                return r
+            self.profile["token"] = r.get("token")
+        self.profile.update(name=name, mobile=mobile, email=email)
+        self._save_profile()
+        return self._ok()
+
+    def login(self, email: str, password: str) -> dict:
+        if not self.cloud:  # accounts are only on this PC for now
+            if self.profile.get("email") == email.strip().lower():
+                return self._ok()
+            return self._err("No account with this email on this PC yet. Choose \"I'm new\".")
+        r = self.cloud.login(email.strip().lower(), password)
+        if not r.get("ok"):
+            return r
+        self.profile.update(email=email.strip().lower(), name=r.get("name", ""),
+                            mobile=r.get("mobile", ""), token=r.get("token"))
+        self._save_profile()
+        return self._ok()
+
+    def connect(self, trading_id: str, api_key: str, paper: bool = False) -> dict:
+        trading_id, api_key = trading_id.strip(), "".join(api_key.split())
+        if not trading_id or not api_key:
+            return self._err("Paste both your Trading ID and your API key.")
+        try:
+            b = self.broker_factory(trading_id, api_key, paper=paper)
+            cash = b.cash()
+        except BrokerError as exc:
+            if exc.kind == "key":
+                return self._err("That key didn't work. Check you copied the whole key, with no spaces.")
+            return self._err("Couldn't reach your broker. Check your internet and try again.")
+        save_secret("api_key", api_key)
+        if "paper" in self.profile and self.profile["paper"] != bool(paper):
+            # Switching between practice and real money: start clean, robot stopped.
+            self.st["positions"], self.st["orders"], self.st.d["plan"], self.st["carry_buys"] = {}, {}, None, []
+            self.st["settings"]["running"] = False
+            self.st["status"].update(state="stopped", pause=None)
+            self.st["alerts"].clear()
+            self.robot.log("Switched to real trading." if not paper else "Switched to practice mode.")
+            self.profile["went_live"] = False
+        self.profile.update(trading_id=trading_id, paper=bool(paper))
+        self._save_profile()
+        self.broker = b
+        self.robot.b = b
+        self.history.client = getattr(b, "c", None)
+        self.robot.set_key(date.today())
+        self.start_download()
+        return self._ok(cash=cash, broker=getattr(b, "name", "Broker"), paper=bool(paper))
+
+    def update_key(self, api_key: str) -> dict:
+        tid = self.profile.get("trading_id", "")
+        r = self.connect(tid, api_key, self.profile.get("paper", False))
+        if r.get("ok"):
+            self.robot.log("API key renewed.")
+            self.st.save()
+        return r
+
+    # ------------------------------------------------------------ price history
+    def start_download(self, full: bool = False) -> dict:
+        if self.download["running"]:
+            return self._ok()
+        threading.Thread(target=self._download, args=(full,), daemon=True).start()
+        return self._ok()
+
+    def _download(self, full: bool) -> None:
+        d = self.download
+        d.update(running=True, done=0, error=None)
+        try:
+            syms = self.history.universe()
+            have = self.history.load_all(syms)
+            first_time = len(have) < len(syms) * 0.8
+            if first_time or full or date.today().weekday() == 4:  # all stocks on Fridays
+                todo = syms
+            else:
+                sys_ = self.st["settings"]["system"]
+                min_val = sys_["universe"]["min_avg_value_egp"] if sys_ else 10_000_000
+                todo = sorted(set(liquid_symbols(have, min_val)) | set(self.st["positions"]))
+            extra = []
+            if self.st["settings"]["system"] and self.st["settings"]["system"].get("market_filter"):
+                extra = [self.st["settings"]["system"]["market_filter"]["symbol"]]
+            todo = todo + extra
+            d["total"] = len(todo)
+            for s in todo:
+                try:
+                    self.history.update(s)
+                except BrokerError:
+                    raise
+                except Exception:  # noqa: BLE001  one bad stock shouldn't stop the rest
+                    pass
+                d["done"] += 1
+            d["finished_on"] = str(date.today())
+            self.history.fresh_on = d["finished_on"]
+        except Exception:  # noqa: BLE001
+            d["error"] = "Couldn't download prices. It will try again soon."
+            traceback.print_exc()
+        finally:
+            d["running"] = False
+
+    # ------------------------------------------------------------ systems
+    def list_ready_systems(self) -> list[dict]:
+        return [{"name": s["name"], "description": s["description"], "code": S.to_code(s)} for s in ready_systems()]
+
+    def load_code(self, code: str) -> dict:
+        try:
+            s = S.from_code(code)
+        except S.SystemError_ as exc:
+            return self._err(str(exc))
+        self.draft_system = s
+        return self._ok(name=s["name"], rules=S.describe(s), code=S.to_code(s))
+
+    def load_file(self) -> dict:
+        import webview
+
+        paths = self.window.create_file_dialog(webview.OPEN_DIALOG, file_types=("Mo Green system (*.mogreen)",))
+        if not paths:
+            return self._err("No file chosen.")
+        try:
+            s = S.load(Path(paths[0]).read_text("utf-8"))
+        except (S.SystemError_, OSError) as exc:
+            return self._err(str(exc))
+        self.draft_system = s
+        return self._ok(name=s["name"], rules=S.describe(s), code=S.to_code(s))
+
+    def save_file(self) -> dict:
+        import webview
+
+        if not self.draft_system and not self.st["settings"]["system"]:
+            return self._err("No system to save.")
+        s = self.draft_system or self.st["settings"]["system"]
+        p = self.window.create_file_dialog(webview.SAVE_DIALOG, save_filename=f"{s['name']}.mogreen")
+        if not p:
+            return self._err("Not saved.")
+        Path(p if isinstance(p, str) else p[0]).write_text(json.dumps(s, indent=1), "utf-8")
+        return self._ok()
+
+    def backtest(self, start: str = "2018-01-01", capital: float = 1000.0) -> dict:
+        s = self.draft_system
+        if not s:
+            return self._err("Choose a system first.")
+        if self.download["running"] or not self.download.get("finished_on"):
+            if not list(self.history.folder.glob("*.csv")):
+                return self._err("Still downloading prices. The test runs as soon as they're ready.", waiting=True)
+        syms = self.history.universe() if self.history.client else [p.stem for p in self.history.folder.glob("*.csv") if not p.stem.startswith("_")]
+        if s.get("market_filter"):
+            syms = [x for x in syms if x != s["market_filter"]["symbol"]]
+        data = self.history.load_all(syms)
+        market = None
+        if s.get("market_filter"):
+            m = self.history.load(s["market_filter"]["symbol"])
+            market = m if len(m) else None
+        r = run_backtest(s, data, market, capital=capital,
+                         commission_pct=self.st["settings"]["commission_pct"], start=start)
+        eq = r.equity
+        step = max(1, len(eq) // 200)
+        points = [[str(d.date()), round(float(v), 2)] for d, v in eq.iloc[::step].items()]
+        return self._ok(stats=r.stats, curve=points, rules=S.describe(s), name=s["name"],
+                        market_index=market is not None)
+
+    def ai_build(self, messages: list[dict]) -> dict:
+        """Ask the AI builder (through Mo Green's cloud) to turn plain words into a system."""
+        if not self.cloud:
+            return self._err("The AI builder needs the internet.")
+        r = self.cloud.build(self.profile.get("token"), messages)
+        if not r.get("ok"):
+            return r
+        if r.get("system"):
+            try:
+                s = S.load(r["system"])
+            except S.SystemError_ as exc:
+                return self._ok(reply=r.get("reply", ""), problem=str(exc))
+            self.draft_system = s
+            return self._ok(reply=r.get("reply", ""), name=s["name"], rules=S.describe(s), code=S.to_code(s))
+        return self._ok(reply=r.get("reply", ""))
+
+    def use_system(self, keep_holdings: bool = True) -> dict:
+        if not self.draft_system:
+            return self._err("Choose a system first.")
+        if self.st["settings"]["system"] and (self.st["positions"] or self.st["settings"]["running"]):
+            self.robot.change_system(self.draft_system, keep_holdings)
+        else:
+            self.st["settings"]["system"] = self.draft_system
+            self.st.save()
+        return self._ok()
+
+    # ------------------------------------------------------------ money & running
+    def account_cash(self) -> dict:
+        if not self._connect_saved():
+            return self._err("Not connected to your broker.")
+        try:
+            return self._ok(cash=self.broker.cash())
+        except BrokerError:
+            return self._err("Couldn't reach your broker.")
+
+    def set_limit(self, amount: float, confirm: float) -> dict:
+        try:
+            amount, confirm = float(amount), float(confirm)
+        except (TypeError, ValueError):
+            return self._err("Type the amount as a number, like 10000.")
+        if amount != confirm:
+            return self._err("The two amounts don't match. Type the same amount twice.")
+        if amount < 1000:
+            return self._err("The smallest limit is EGP 1,000.")
+        self.robot.set_limit(amount)
+        return self._ok()
+
+    def go_live(self) -> dict:
+        if not self._connect_saved():
+            return self._err("Not connected to your broker.")
+        if not self.st["settings"]["system"] or not self.st["settings"]["limit_egp"]:
+            return self._err("Choose a system and a money limit first.")
+        self.robot.start()
+        self.profile["went_live"] = True
+        self._save_profile()
+        threading.Thread(target=self._safe_tick, daemon=True).start()
+        return self._ok()
+
+    def stop(self, sell_everything: bool) -> dict:
+        with self.lock:
+            self.robot.stop(bool(sell_everything))
+        return self._ok()
+
+    def resume(self) -> dict:
+        return self.go_live()
+
+    def reconnect(self) -> dict:
+        self.broker = None
+        if not self._connect_saved():
+            return self._err("Still can't reach your broker. Check your internet.")
+        self._safe_tick()
+        return self._ok()
+
+    def holdings_view(self) -> dict:
+        """Robot's stocks with live prices, cash and totals, for the home screen."""
+        if not self._connect_saved():
+            return self._err("Not connected.")
+        try:
+            rows, invested, pnl = [], 0.0, 0.0
+            for sym, p in self.st["positions"].items():
+                q = self.broker.quote(sym)
+                value = p["qty"] * q.last
+                gain = value - p["qty"] * p["entry_price"]
+                invested += value
+                pnl += gain
+                rows.append({"symbol": sym, "qty": p["qty"], "price": q.last, "entry": p["entry_price"],
+                             "value": value, "gain": gain})
+            cash = self.broker.cash()
+            limit = self.st["settings"]["limit_egp"]
+            using = min(limit, invested + cash)
+            return self._ok(rows=rows, invested=invested, open_gain=pnl, cash=cash, limit=limit, using=using)
+        except BrokerError:
+            return self._err("Couldn't reach your broker.")
+
+    # ------------------------------------------------------------ scheduler
+    def _safe_tick(self) -> None:
+        with self.lock:
+            try:
+                if self._connect_saved():
+                    self.robot.tick()
+            except Exception:  # noqa: BLE001  the robot must keep running
+                traceback.print_exc()
+
+    def scheduler(self, stop_event: threading.Event) -> None:
+        while not stop_event.is_set():
+            now = now_cairo()
+            needs_prices = self.download.get("finished_on") != str(date.today())
+            if needs_prices and self._connect_saved() and not self.download["running"]:
+                self.start_download()
+            self._safe_tick()  # sells and checks go on even while prices download
+            stop_event.wait(TICK_SECONDS if now.hour >= 10 else 60)

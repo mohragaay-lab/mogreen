@@ -1,0 +1,16 @@
+name = "mogreen-api"
+main = "src/worker.js"
+compatibility_date = "2025-06-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mogreen"
+database_id = "PASTE-THE-ID-FROM-STEP-3"
+
+[vars]
+MODEL = "claude-sonnet-5-5"
+BUILDS_PER_DAY = "40"
+GITHUB_REPO = "mohragaay-lab/mogreen"
+
+[assets]
+directory = "./public"

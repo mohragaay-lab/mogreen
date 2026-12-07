@@ -1,0 +1,187 @@
+"""Talk to the broker. Today: EFG Hermes One through the younit SDK.
+
+Everything the robot needs from a broker goes through the small `Broker`
+interface below, so other brokers can be added later without touching the robot.
+Errors are sorted into a few kinds the robot knows how to handle.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+class BrokerError(Exception):
+    kind = "other"  # key | unreachable | no_cash | invalid | rejected | other
+
+    def __init__(self, message: str, kind: str | None = None):
+        super().__init__(message)
+        if kind:
+            self.kind = kind
+
+
+@dataclass
+class Holding:
+    symbol: str
+    qty: int
+    sellable: int
+    avg_price: float
+    last: float
+    suspended: bool = False
+
+
+@dataclass
+class Quote:
+    symbol: str
+    last: float
+    min_price: float  # today's lowest allowed price (limit-down)
+    max_price: float  # today's highest allowed price (limit-up)
+
+
+@dataclass
+class OrderInfo:
+    order_id: int
+    symbol: str
+    side: str  # buy | sell
+    qty: int
+    filled: int
+    price: float | None
+    status: str  # open | filled | partial | cancelled | rejected | expired | unknown
+
+
+class Broker:
+    """Interface. Paper and live EFG both implement it; tests use a fake."""
+
+    name = "broker"
+
+    def market_open(self) -> bool: ...
+    def cash(self) -> float: ...
+    def holdings(self) -> dict[str, Holding]: ...
+    def quote(self, symbol: str) -> Quote: ...
+    def open_orders(self) -> list[OrderInfo]: ...
+    def order(self, order_id: int) -> OrderInfo: ...
+    def buy_limit(self, symbol: str, qty: int, price: float) -> int: ...
+    def sell_limit(self, symbol: str, qty: int, price: float) -> int: ...
+    def cancel(self, order_id: int) -> None: ...
+
+
+def _status(text: str | None, qty: int, filled: int) -> str:
+    t = (text or "").lower()
+    if "partial" in t or (0 < filled < qty and "fill" in t):
+        return "partial"
+    if "fill" in t or "execut" in t or (qty and filled >= qty):
+        return "filled"
+    if "cancel" in t:
+        return "cancelled"
+    if "reject" in t:
+        return "rejected"
+    if "expir" in t:
+        return "expired"
+    if t:
+        return "open"
+    return "unknown"
+
+
+class EFGBroker(Broker):
+    """EFG Hermes One via the younit SDK. One client for the program's whole life."""
+
+    name = "EFG Hermes One"
+
+    def __init__(self, trading_id: str, api_key: str, paper: bool = False):
+        from younit import Client
+
+        try:
+            self.c = Client(trading_id=trading_id, api_key=api_key, paper_trading=paper)
+        except Exception as exc:  # noqa: BLE001
+            raise self._wrap(exc) from exc
+        self.paper = paper
+        self._symbols: dict[int, str] = {}
+
+    @staticmethod
+    def _wrap(exc: Exception) -> BrokerError:
+        from younit import exceptions as E
+
+        if isinstance(exc, BrokerError):
+            return exc
+        if isinstance(exc, (E.AuthError, E.Unauthorized, E.Forbidden, E.TradingAuthError)):
+            return BrokerError("Your API key stopped working.", "key")
+        if isinstance(exc, E.InsufficientFunds):
+            return BrokerError(str(exc), "no_cash")
+        if isinstance(exc, E.InvalidOrder):
+            return BrokerError(str(exc), "invalid")
+        if isinstance(exc, E.OrderRejected):
+            return BrokerError(str(exc), "rejected")
+        if isinstance(exc, (E.RateLimited, E.ServerError, E.StreamingError)):
+            return BrokerError(str(exc), "unreachable")
+        if isinstance(exc, E.DeviceBindingError):
+            return BrokerError(str(exc), "device")
+        if isinstance(exc, (OSError, TimeoutError, ConnectionError)) or "timeout" in str(exc).lower():
+            return BrokerError(str(exc), "unreachable")
+        return BrokerError(str(exc))
+
+    def _call(self, fn, *a, **k):
+        try:
+            return fn(*a, **k)
+        except Exception as exc:  # noqa: BLE001
+            raise self._wrap(exc) from exc
+
+    def market_open(self) -> bool:
+        status = str(self._call(self.c.market_status)).lower()
+        return "open" in status and "pre" not in status
+
+    def cash(self) -> float:
+        return float(self._call(self.c.portfolio).total_cash)
+
+    def holdings(self) -> dict[str, Holding]:
+        out = {}
+        for p in self._call(self.c.positions):
+            if getattr(p, "is_fund", False) or not p.symbol or not p.quantity:
+                continue
+            out[p.symbol] = Holding(p.symbol, int(p.quantity), int(p.qty_valid_for_sale or 0),
+                                    float(p.average_price or 0), float(p.market_price or 0),
+                                    bool(getattr(p, "is_suspended", False)))
+        return out
+
+    def quote(self, symbol: str) -> Quote:
+        q = self._call(self.c.live_price, symbol)
+        return Quote(symbol, float(q.last), float(q.min_price or 0), float(q.max_price or 0))
+
+    def _sym(self, stock_id) -> str:
+        if stock_id not in self._symbols:
+            for s in self._call(self.c.list_stocks):
+                self._symbols[s.stock_id] = s.symbol
+        return self._symbols.get(stock_id, str(stock_id))
+
+    def open_orders(self) -> list[OrderInfo]:
+        rows = self._call(self.c.list_orders)
+        out = []
+        for r in rows:
+            qty, filled = int(r.get("Quantity") or 0), int(r.get("ExecutedQty") or 0)
+            st = _status(str(r.get("Status", "")), qty, filled)
+            if st not in ("open", "partial"):
+                continue
+            sym = str(r.get("ReuterId") or "").split(".")[0] or self._sym(r.get("StockId"))
+            side = "buy" if "buy" in str(r.get("OrderTypeName", "")).lower() else "sell"
+            out.append(OrderInfo(int(r["OrderId"]), sym, side, qty, filled, r.get("Price"), st))
+        return out
+
+    def order(self, order_id: int) -> OrderInfo:
+        o = self._call(self.c.get_order, order_id)
+        qty, filled = int(o.quantity or 0), int(getattr(o, "filled_quantity", 0) or 0)
+        side = "buy" if "buy" in str(o.operation_type).lower() else "sell"
+        return OrderInfo(order_id, o.symbol or self._sym(o.stock_id), side, qty, filled, o.price,
+                         _status(o.status_text, qty, filled))
+
+    def buy_limit(self, symbol: str, qty: int, price: float) -> int:
+        return int(self._call(self.c.buy_limit, symbol=symbol, qty=qty, price=price).order_id)
+
+    def sell_limit(self, symbol: str, qty: int, price: float) -> int:
+        return int(self._call(self.c.sell_limit, symbol=symbol, qty=qty, price=price).order_id)
+
+    def cancel(self, order_id: int) -> None:
+        self._call(self.c.cancel_order, order_id)
+
+    def close(self) -> None:
+        try:
+            self.c.close()
+        except Exception:  # noqa: BLE001
+            pass

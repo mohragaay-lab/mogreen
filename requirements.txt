@@ -1,0 +1,8 @@
+pandas>=2.2
+numpy>=1.26
+pywebview>=5.1
+keyring>=25
+pystray>=0.19
+pillow>=10
+./vendor/younit-python
+tzdata>=2024.1

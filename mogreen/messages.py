@@ -1,0 +1,123 @@
+"""Arabic versions of everything the robot writes. The robot writes English; the
+screens show Arabic by matching each English message to its pattern here."""
+
+from __future__ import annotations
+
+import re
+
+S = r"(?P<sym>[A-Z0-9]+)"
+N = r"(?P<n>[\d,.]+)"
+
+REASONS = [
+    (r"buy signal \(retry\)", "إشارة شراء (محاولة تانية)"),
+    (r"buy signal", "إشارة شراء"),
+    (r"sell signal", "إشارة بيع"),
+    (r"sell rule", "قاعدة البيع"),
+    (r"stop loss \((?P<n>[\d.]+)%\)", "وقف الخسارة ({n}%)"),
+    (r"take profit \((?P<n>[\d.]+)%\)", "جني الأرباح ({n}%)"),
+    (r"held (?P<n>\d+) days", "احتفظ بيه {n} يوم"),
+    (r"market is in a downtrend", "السوق في اتجاه هابط"),
+    (r"you stopped the robot", "إنت وقفت الروبوت"),
+]
+
+PATTERNS = [
+    (r"Robot started\.", "الروبوت اشتغل."),
+    (r"Stopping: selling everything first\.", "بيقف: هيبيع كل حاجة الأول."),
+    (r"Robot stopped\. Your stocks stay in your account\.", "الروبوت وقف. أسهمك فاضلة في حسابك."),
+    (r"System changed to (?P<name>.+)\.", "النظام اتغيّر لـ {name}."),
+    (r"Money limit changed from EGP (?P<a>[\d,]+) to EGP (?P<b>[\d,]+)\.", "حد الفلوس اتغيّر من {a} جنيه لـ {b} جنيه."),
+    (r"Robot was offline (?P<a>[\d:]+)–(?P<b>[\d:]+)\. Checking your positions now\.",
+     "الروبوت كان مقفول من {a} لـ {b}. بيراجع أسهمك دلوقتي."),
+    (r"Market closed today\.", "البورصة مقفولة النهارده."),
+    (r"Your API key stopped working\.", "مفتاح الـ API وقف."),
+    (r"Make a new key on younit\.io and paste it here\. Nothing trades until then\.",
+     "اعمل مفتاح جديد على younit.io والصقه هنا. مفيش تداول لحد ما تعمل كده."),
+    (r"Make a new key on younit\.io and paste it here\.", "اعمل مفتاح جديد على younit.io والصقه هنا."),
+    (r"Paused: the API key stopped working\.", "متوقف مؤقتاً: مفتاح الـ API وقف."),
+    (r"Robot paused: can't reach your broker\.", "الروبوت متوقف مؤقتاً: مش قادر يوصل لشركة السمسرة."),
+    (r"No new buys until it's back\. It keeps trying to sell\.", "مفيش شراء جديد لحد ما يرجع. بيفضل يحاول يبيع."),
+    (r"Paused: couldn't reach your broker\.", "متوقف مؤقتاً: مقدرش يوصل لشركة السمسرة."),
+    (r"Broker said: (?P<x>.+)", "شركة السمسرة قالت: {x}"),
+    (r"Back online \(offline since (?P<x>.+)\)\. Checked your positions\.", "رجع أونلاين (كان مقطوع من {x}). راجع أسهمك."),
+    (r"Your API key has expired\.", "مفتاح الـ API انتهى."),
+    (r"Your API key expires in (?P<n>\d+) days?\.", "مفتاح الـ API هينتهي خلال {n} يوم."),
+    (r"Renew it now so the robot doesn't stop\. It takes 1 minute\.", "جدّده دلوقتي علشان الروبوت ميقفش. بياخد دقيقة."),
+    (r"(?P<side>Buy|Sell) " + S + r" rejected by the broker\.", "{side_ar} {sym} اترفض من شركة السمسرة."),
+    (S + r" is suspended\.", "{sym} موقوف عن التداول."),
+    (r"The robot can't sell it until trading resumes, and won't buy more\.",
+     "الروبوت مش هيقدر يبيعه لحد ما التداول يرجع، ومش هيشتري منه تاني."),
+    (S + r" sold by you \(no longer in your account\)\.", "إنت بعت {sym} (مبقاش في حسابك)."),
+    (S + r": you have fewer shares than the robot bought\. Now managing (?P<n>\d+)\.",
+     "{sym}: عندك أسهم أقل من اللي الروبوت اشتراها. بيدير {n} بس دلوقتي."),
+    (r"More " + S + r" shares than the robot bought\.", "أسهم {sym} أكتر من اللي الروبوت اشتراها."),
+    (r"The robot only manages its own shares\. The extra ones are yours\.", "الروبوت بيدير أسهمه بس. الزيادة بتاعتك."),
+    (r"Checked with the broker: your (?P<side>buy|sell) order for " + S + r" did go through\.",
+     "اتأكد مع شركة السمسرة: أمر {side_ar} {sym} اتنفّذ فعلاً."),
+    (r"Checked with the broker: bought (?P<n>\d+) " + S + r"\.", "اتأكد مع شركة السمسرة: اشترى {n} {sym}."),
+    (r"Checked with the broker: the (?P<side>buy|sell) order for " + S + r" didn't go through\.",
+     "اتأكد مع شركة السمسرة: أمر {side_ar} {sym} متنفذش."),
+    (r"Bought (?P<n>\d+) " + S + r" at EGP (?P<p>[\d,.]+)\. Your rule: (?P<r>.+)\.",
+     "اشترى {n} {sym} بسعر {p} جنيه. قاعدتك: {r}."),
+    (r"Sold (?P<n>\d+) " + S + r" at EGP (?P<p>[\d,.]+), (?P<g>[+−]EGP [\d,]+)\. Your rule: (?P<r>.+)\.",
+     "باع {n} {sym} بسعر {p} جنيه، {g}. قاعدتك: {r}."),
+    (r"No price history yet\. Waiting for the download\.", "لسه مفيش أسعار قديمة. مستني التنزيل."),
+    (r"Price history is out of date\. Waiting for the update before trading\.", "الأسعار القديمة مش محدّثة. مستني التحديث قبل التداول."),
+    (r"Waiting: market is in a downtrend\.", "مستني: السوق في اتجاه هابط."),
+    (r"Your system keeps cash until the market turns up\.", "نظامك بيقعد كاش لحد ما السوق يطلع."),
+    (r"Skipped " + S + r": no free slot \(already holding (?P<n>\d+) stocks\)\.",
+     "اتخطى {sym}: مفيش مكان (معاه {n} أسهم بالفعل)."),
+    (r"Today's plan: sell (?P<a>\d+), buy (?P<b>\d+)\.", "خطة النهارده: بيع {a}، شراء {b}."),
+    (r"Skipped " + S + r": not enough cash\.", "اتخطى {sym}: الكاش مش كفاية."),
+    (r"Skipped " + S + r": amount too small\.", "اتخطى {sym}: المبلغ صغير قوي."),
+    (r"Skipped " + S + r": at limit-up\.", "اتخطى {sym}: عند الحد الأعلى للسعر."),
+    (r"Skipped " + S + r": price fell far below the signal\.", "اتخطى {sym}: السعر نزل كتير تحت الإشارة."),
+    (r"(?P<side>Buy|Sell) " + S + r" rejected: (?P<x>.+)", "{side_ar} {sym} اترفض: {x}"),
+    (r"Trying to sell " + S + r": not done yet\.", "بيحاول يبيع {sym}: لسه متمش."),
+    (r"It's at limit-down\. The robot keeps trying, and tries again at the next open\.",
+     "السهم عند الحد الأدنى. الروبوت بيفضل يحاول، وهيحاول تاني أول الجلسة الجاية."),
+    (r"Tried to sell " + S + r": at limit-down, not sold\.", "حاول يبيع {sym}: عند الحد الأدنى، متباعش."),
+    (r"Everything sold\. Robot stopped\.", "اتباع كل حاجة. الروبوت وقف."),
+    (r"Over your limit: no new buys for now\.", "فوق الحد بتاعك: مفيش شراء جديد دلوقتي."),
+    (r"The robot won't sell to get under it\. It buys again once sells bring it back under\.",
+     "الروبوت مش هيبيع علشان ينزل تحته. هيرجع يشتري لما البيع يرجّعه تحت الحد."),
+    (r"Your account has EGP (?P<n>[\d,]+)\.", "حسابك فيه {n} جنيه."),
+    (r"The robot uses only that\. Add money to your broker account and it will use it, up to your EGP (?P<n>[\d,]+) limit\.",
+     "الروبوت بيستخدم المبلغ ده بس. زوّد فلوس في حساب السمسرة وهيستخدمها، لحد {n} جنيه."),
+    (r"Missed " + S + r": price moved away\. Order cancelled at the close\. Will try once more tomorrow\.",
+     "فاته {sym}: السعر بعد. الأمر اتلغى في الإقفال. هيحاول مرة كمان بكره."),
+    (r"Missed " + S + r": price moved away\.", "فاته {sym}: السعر بعد."),
+    (r"Bought (?P<a>\d+) of (?P<b>\d+) " + S + r"\. Cancelled the rest at the close\.",
+     "اشترى {a} من {b} {sym}. لغى الباقي في الإقفال."),
+    (r"API key renewed\.", "مفتاح الـ API اتجدّد."),
+    (r"Switched to real trading\.", "اتحوّل للتداول الحقيقي."),
+    (r"Switched to practice mode\.", "اتحوّل لوضع التجربة."),
+]
+_COMPILED = [(re.compile("^" + p + "$"), ar) for p, ar in PATTERNS]
+_REASONS = [(re.compile("^" + p + "$"), ar) for p, ar in REASONS]
+
+
+def _reason(text: str) -> str:
+    for rx, ar in _REASONS:
+        m = rx.match(text)
+        if m:
+            return ar.format(**m.groupdict())
+    return text
+
+
+def to_arabic(text: str) -> str:
+    for rx, ar in _COMPILED:
+        m = rx.match(text)
+        if m:
+            g = dict(m.groupdict())
+            if "side" in g:
+                g["side_ar"] = "شراء" if g["side"].lower() == "buy" else "بيع"
+            if "r" in g:
+                g["r"] = _reason(g["r"])
+            if "g" in g:
+                g["g"] = g["g"].replace("EGP ", "") + " جنيه"
+            return ar.format(**g)
+    return text
+
+
+def has_arabic(text: str) -> bool:
+    return any(rx.match(text) for rx, _ in _COMPILED)
