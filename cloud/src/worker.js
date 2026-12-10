@@ -1,4 +1,5 @@
 import { SITE } from "./site.js";
+import { SITE_EN } from "./site_en.js";
 // Mo Green cloud: accounts and the AI system builder.
 // Nothing about anyone's broker, API key or money ever comes here.
 
@@ -127,7 +128,8 @@ export default {
     if (req.method !== "POST") {
       const exe = env.GITHUB_REPO && !env.GITHUB_REPO.startsWith("YOUR-");
       const dl = exe ? `https://github.com/${env.GITHUB_REPO}/releases/latest/download/MoGreen.exe` : "/MoGreen.zip";
-      return new Response(SITE(dl), { headers: { "Content-Type": "text/html; charset=utf-8" } });
+      const en = url.pathname === "/en" || url.pathname === "/en/";
+      return new Response((en ? SITE_EN : SITE)(dl), { headers: { "Content-Type": "text/html; charset=utf-8" } });
     }
     let body = {};
     try { body = await req.json(); } catch { return err("Bad request."); }

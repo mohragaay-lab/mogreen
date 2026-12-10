@@ -25,7 +25,7 @@ summary::marker{color:#00733A}
 <div dir="rtl" lang="ar" style="font-family:'IBM Plex Sans Arabic',Tahoma,sans-serif;color:#0B1215;background:#FFFFFF;">
 <header style="border-bottom:1px solid #E3E9E6"><div style="max-width:1180px;margin:0 auto;padding:0 32px;min-height:76px;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
 <div style="display:flex;align-items:center;gap:10px"><svg width="34" height="34" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="15" fill="#00C805"></circle><path d="M8 19 L13 13 L17 16 L22 10" stroke="#0B1215" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg><span dir="ltr" style="font-weight:700;font-size:21px">Mo Green</span></div>
-<nav aria-label="القائمة" style="display:flex;align-items:center;gap:22px;flex-wrap:wrap;font-size:16px"><a href="#how">إزاي بيشتغل</a><a href="#safety">الأمان</a><a href="#faq">أسئلة شائعة</a><a class="btn" href="${download}" style="min-height:44px;padding:0 20px;font-size:15px">حمّل مجاناً</a></nav></div></header>
+<nav aria-label="القائمة" style="display:flex;align-items:center;gap:22px;flex-wrap:wrap;font-size:16px"><a href="#how">إزاي بيشتغل</a><a href="#safety">الأمان</a><a href="#faq">أسئلة شائعة</a><a href="/en" lang="en" dir="ltr" style="color:#3D4A45">English</a><a class="btn" href="${download}" style="min-height:44px;padding:0 20px;font-size:15px">حمّل مجاناً</a></nav></div></header>
 
 <section style="max-width:1180px;margin:0 auto;padding:80px 32px;box-sizing:border-box;padding-top:64px;display:flex;flex-wrap:wrap;gap:48px;align-items:center">
 <div style="flex:1 1 420px;display:flex;flex-direction:column;gap:22px">
