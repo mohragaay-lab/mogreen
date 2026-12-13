@@ -56,6 +56,8 @@ PATTERNS = [
     (r"Checked with the broker: bought (?P<n>\d+) " + S + r"\.", "اتأكد مع شركة السمسرة: اشترى {n} {sym}."),
     (r"Checked with the broker: the (?P<side>buy|sell) order for " + S + r" didn't go through\.",
      "اتأكد مع شركة السمسرة: أمر {side_ar} {sym} متنفذش."),
+    (r"Placed order: (?P<side>buy|sell) (?P<n>\d+) " + S + r" at up to EGP (?P<p>[\d,.]+)\. Waiting for it to fill\.",
+     "حط أمر {side_ar} {n} {sym} بسعر لحد {p} جنيه. مستني يتنفّذ."),
     (r"Bought (?P<n>\d+) " + S + r" at EGP (?P<p>[\d,.]+)\. Your rule: (?P<r>.+)\.",
      "اشترى {n} {sym} بسعر {p} جنيه. قاعدتك: {r}."),
     (r"Sold (?P<n>\d+) " + S + r" at EGP (?P<p>[\d,.]+), (?P<g>[+−]EGP [\d,]+)\. Your rule: (?P<r>.+)\.",

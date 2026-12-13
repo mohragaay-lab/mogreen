@@ -461,6 +461,7 @@ class Robot:
             try:
                 rec["order_id"] = fn(sym, qty, price)
                 rec["status"] = "open"
+                self.log(f"Placed order: {side} {qty} {sym} at up to EGP {price:,.2f}. Waiting for it to fill.")
                 return
             except BrokerError as exc:
                 if exc.kind == "invalid" and attempt == 1:
