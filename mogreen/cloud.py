@@ -1,5 +1,5 @@
-"""Talk to Mo Green's small cloud service: accounts and the AI builder.
-Nothing about your broker or your money is ever sent here."""
+"""Talk to Mo Green's small cloud service: accounts, the AI builder and the robot's status
+(state, money limit, invested value and trades). The API key is never sent here."""
 
 from __future__ import annotations
 
@@ -65,5 +65,5 @@ class Cloud:
         return self._post("/api/build", {"messages": messages}, token)
 
     def status(self, token, body):
-        """Tell the admin dashboard how the robot is doing (state only, never money or keys)."""
+        """Tell the admin dashboard how the robot is doing: state, money and trades (never the API key)."""
         return self._post("/api/status", body, token, timeout=15, quiet=True)

@@ -56,6 +56,17 @@ tbody tr:hover{background:#F5F8F6}
 .answer{white-space:pre-wrap;background:var(--bg);border-radius:10px;padding:12px;font-size:14px}
 .note{font-size:13px;color:var(--mute)}
 h2{font-size:18px;margin:28px 0 10px}
+.sum{background:var(--ink);color:#fff;border-radius:20px;padding:22px 24px;margin-top:22px;display:flex;flex-direction:column;gap:16px}
+.sum .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:18px}
+.sum b{display:block;font-size:26px;line-height:1.2}
+.sum .lab{color:#A9B7B1;font-size:13px}
+.seg{display:inline-flex;border:1px solid #2C3A35;border-radius:18px;overflow:hidden}
+.seg button{background:none;border:0;color:#C4D0CB;padding:6px 14px;cursor:pointer}
+.seg button.on{background:#00C805;color:var(--ink);font-weight:700}
+.ann{background:#16211D;border-radius:12px;padding:12px 14px;font-size:14px;color:#E6EEEA;white-space:pre-wrap}
+td.n,th.n{text-align:right}
+#panel th,#panel td{padding:8px 6px;font-size:13px}
+.buy{color:var(--g2);font-weight:600}.sell{color:var(--red);font-weight:600}
 </style>
 </head>
 <body>
@@ -73,14 +84,15 @@ h2{font-size:18px;margin:28px 0 10px}
   <div style="display:flex;gap:10px;align-items:center"><span class="muted" id="updated"></span><button class="btn2" id="refresh">Refresh</button><button class="btn2" id="out">Sign out</button></div>
 </div></header>
 <main class="wrap">
+  <section class="sum" id="sum" aria-label="Totals"></section>
   <div class="tiles" id="tiles"></div>
   <div class="bar"><input id="q" type="search" placeholder="Search name, email or mobile" aria-label="Search users"><span class="muted" id="count"></span></div>
   <div class="card"><table>
-    <thead><tr><th>Name</th><th>Email</th><th>Mobile</th><th>Robot</th><th>Money</th><th>System</th><th>Version</th><th>Last seen</th><th>Signed up</th></tr></thead>
+    <thead><tr><th>Name</th><th>Email</th><th>Mobile</th><th>Robot</th><th>Money</th><th class="n">Limit (EGP)</th><th class="n">Invested (EGP)</th><th class="n">Trades</th><th>System</th><th>Version</th><th>Last seen</th><th>Signed up</th></tr></thead>
     <tbody id="rows"></tbody>
   </table></div>
   <div id="unknownWrap"></div>
-  <p class="note" style="margin:24px 0">Programs report every 5 minutes while open: robot state, practice or real, system, version and alerts. No money amounts, stock quantities or API keys ever come here. "Offline?" = robot was running but hasn't reported for 15+ minutes.</p>
+  <p class="note" style="margin:24px 0">Programs report every 5 minutes while open: robot state, practice or real, system, version, alerts, money limit, invested value and each trade. API keys never come here. "Invested" uses live prices when the client's home screen was open in the last 30 minutes, otherwise the buy price. "Offline?" = robot was running but hasn't reported for 15+ minutes.</p>
 </main>
 </div>
 
@@ -104,6 +116,32 @@ function ago(iso) {
   if (m < 1) return "just now"; if (m < 60) return m + " min ago";
   const h = Math.round(m / 60); if (h < 48) return h + " h ago"; return Math.round(h / 24) + " days ago";
 }
+function money(v) { return v == null ? "—" : Math.round(v).toLocaleString("en-US"); }
+function big(v) { v = v || 0; return v >= 1e6 ? (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + "M" : v >= 1e3 ? Math.round(v / 1e3) + "K" : String(Math.round(v)); }
+let PERIOD = "d30";
+const PNAME = { d7: "last 7 days", d30: "last 30 days", d90: "last 90 days", all: "since launch" };
+function renderSum() {
+  const T = DATA.totals || { money: [], trades: {} };
+  const pick = (rows, mode) => rows.find((r) => r.mode === mode) || {};
+  const mr = pick(T.money, "real"), mp = pick(T.money, "practice");
+  const tr = pick(T.trades[PERIOD] || [], "real"), tp = pick(T.trades[PERIOD] || [], "practice");
+  const ann = `Mo Green update: ${mr.clients || 0} clients trade real money with Mo Green, with EGP ${money(mr.limits)} under their robots' control (EGP ${money(mr.invested)} invested right now). In the ${PNAME[PERIOD]}, the robots placed ${tr.trades || 0} trades worth EGP ${money(tr.value)}.`;
+  $("sum").innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      <strong style="font-size:17px">Real money totals</strong>
+      <div class="seg" role="group" aria-label="Period">${Object.keys(PNAME).map((k) => `<button data-p="${k}" class="${PERIOD === k ? "on" : ""}">${k === "all" ? "All" : k.slice(1) + " days"}</button>`).join("")}</div></div>
+    <div class="grid">
+      <div><b>${mr.clients || 0}</b><span class="lab">Clients with real money</span></div>
+      <div><b>EGP ${big(mr.limits)}</b><span class="lab">Money under robots (their limits)</span></div>
+      <div><b>EGP ${big(mr.invested)}</b><span class="lab">Invested right now</span></div>
+      <div><b>${tr.trades || 0}</b><span class="lab">Trades, ${PNAME[PERIOD]}</span></div>
+      <div><b>EGP ${big(tr.value)}</b><span class="lab">Value traded, ${PNAME[PERIOD]}</span></div>
+    </div>
+    <div class="lab">Practice mode (not counted above): ${mp.clients || 0} clients, EGP ${big(mp.limits)} in limits, ${tp.trades || 0} trades in the ${PNAME[PERIOD]}. Demo mode is never counted.</div>
+    <div class="ann" id="annText">${esc(ann)}</div>
+    <button class="btn" id="copyAnn" style="align-self:flex-start">Copy announcement</button>`;
+  $("sum").querySelectorAll(".seg button").forEach((b) => b.onclick = () => { PERIOD = b.dataset.p; renderSum(); });
+  $("copyAnn").onclick = async () => { try { await navigator.clipboard.writeText(ann); $("copyAnn").textContent = "Copied"; } catch { } };
+}
 function day(iso) { return iso ? iso.slice(0, 10) : "—"; }
 function kind(u) {
   if (!u.updated_at) return "never";
@@ -117,6 +155,7 @@ const LABEL = { live: "Live", paused: "Paused", offline: "Offline?", stopped: "N
 function pill(u) { const k = kind(u); return `<span class="pill ${k}"><i></i>${LABEL[k]}</span>`; }
 
 function render() {
+  renderSum();
   const us = DATA.users;
   const counts = { all: us.length, live: 0, real: 0, attention: 0, never: 0 };
   for (const u of us) {
@@ -143,8 +182,9 @@ function render() {
     <td><b>${esc(u.name)}</b>${u.fails_24h >= 3 ? ` <span class="pill paused" title="Failed sign-ins in the last 24 hours">${u.fails_24h} failed logins</span>` : ""}</td>
     <td>${esc(u.email)}</td><td>${esc(u.mobile)}</td><td>${pill(u)}</td>
     <td>${u.mode === "real" ? '<span class="real">Real</span>' : u.mode === "practice" ? "Practice" : u.mode === "demo" ? "Demo" : "—"}</td>
+    <td class="n">${money(u.limit_egp)}</td><td class="n">${money(u.invested_egp)}</td><td class="n">${u.trades_all || 0}</td>
     <td>${esc(u.system || "—")}</td><td>${esc(u.version || "—")}</td><td>${ago(u.updated_at)}</td><td>${day(u.created_at)}</td></tr>`).join("")
-    || `<tr><td colspan="9" class="muted">No users here.</td></tr>`;
+    || `<tr><td colspan="12" class="muted">No users here.</td></tr>`;
   $("rows").querySelectorAll("tr[data-id]").forEach((tr) => {
     tr.onclick = () => openUser(Number(tr.dataset.id));
     tr.onkeydown = (e) => { if (e.key === "Enter") openUser(Number(tr.dataset.id)); };
@@ -176,7 +216,12 @@ async function openUser(id, quiet) {
       <span>Robot</span><span>${pill(u)}${u.pause ? " " + esc(u.pause) : ""}</span>
       <span>Money</span><span>${esc(u.mode || "—")}</span>
       <span>System</span><span>${esc(u.system || "—")}</span>
+      <span>Money limit</span><span>EGP ${money(u.limit_egp)}</span>
+      <span>Invested now</span><span>EGP ${money(u.invested_egp)}</span>
+      <span>Open gain/loss</span><span>${u.gain_egp == null ? "—" : (u.gain_egp >= 0 ? "+" : "−") + "EGP " + money(Math.abs(u.gain_egp))}</span>
+      <span>Cash in account</span><span>${u.cash_egp == null ? "—" : "EGP " + money(u.cash_egp)}</span>
       <span>Stocks held</span><span>${u.positions ?? "—"}</span>
+      <span>Trades</span><span>${u.trades_all || 0} · EGP ${money(u.traded_all)} traded</span>
       <span>Version</span><span>${esc(u.version || "—")}</span>
       <span>Last report</span><span>${ago(u.updated_at)}</span>
       <span>Last sign-in</span><span>${ago(u.last_login)}</span>
@@ -193,6 +238,9 @@ async function openUser(id, quiet) {
       <textarea id="aq" rows="2" placeholder="e.g. He says he can't log in. What's wrong?"></textarea>
       <button class="btn" id="ask" style="align-self:flex-start">Ask</button>
       <div id="aout"></div></div>
+    <div class="box"><h3>Trades</h3>${(u.trades || []).length ? `<div style="overflow:auto"><table style="min-width:0"><thead><tr><th>Date</th><th></th><th>Stock</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Value</th></tr></thead><tbody>
+      ${u.trades.map((t) => `<tr style="cursor:default"><td>${esc((t.at || "").slice(0, 16).replace("T", " "))}</td><td class="${t.side}">${t.side === "buy" ? "Buy" : "Sell"}${t.mode === "real" ? "" : ` <span class="muted">(${esc(t.mode || "")})</span>`}</td><td>${esc(t.symbol)}</td><td class="n">${t.qty}</td><td class="n">${Number(t.price).toFixed(2)}</td><td class="n">${money(t.value)}</td></tr>`).join("")}
+      </tbody></table></div>` : '<div class="note">No trades yet.</div>'}</div>
     <div class="box"><h3>History</h3>${(u.events || []).map((e) => `<div class="ev"><span class="muted">${esc(e.at.slice(0, 16).replace("T", " "))}</span><span class="k-${esc(e.kind)}">${esc(e.text)}</span></div>`).join("") || '<div class="note">Nothing yet.</div>'}</div>`;
   p.classList.add("open");
   $("close").onclick = () => { p.classList.remove("open"); OPEN = null; };

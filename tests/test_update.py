@@ -55,13 +55,16 @@ def test_old_memory_file_still_loads(tmp_path):
     assert st["positions"]["COMI"]["qty"] == 10
 
 
-def test_status_report_has_no_money(tmp_path):
+def test_status_report_money_and_trades_but_no_key(tmp_path):
+    from mogreen.robot import Robot
     api = Api(folder=tmp_path)
-    api.profile.update(trading_id="1234", paper=True)
-    api.st["settings"]["limit_egp"] = 99999
+    api.profile.update(trading_id="1234", paper=False)
+    api.st["settings"]["limit_egp"] = 10000
     api.st["settings"]["system"] = {"name": "Trend Follower"}
-    api.st["positions"] = {"COMI": {"qty": 10, "entry_price": 80.0, "entry_date": "x"}}
-    r = api.status_report()
-    assert r["mode"] == "practice" and r["system"] == "Trend Follower" and r["positions"] == 1
-    flat = json.dumps(r)
-    assert "99999" not in flat and "80.0" not in flat and "1234" not in flat
+    r = Robot(api.st, None)
+    rec = {"id": "ab12", "side": "buy", "symbol": "COMI", "qty": 10, "price": 80.0, "filled": 0}
+    r._apply_fill(rec, 10, 80.0)
+    rep = api.status_report()
+    assert rep["mode"] == "real" and rep["money"]["limit"] == 10000 and rep["money"]["invested"] == 800
+    assert rep["trades"][0]["symbol"] == "COMI" and rep["trades"][0]["qty"] == 10 and rep["trades"][0]["uid"] == "ab12-10"
+    assert "1234" not in json.dumps(rep)  # trading ID / key never sent

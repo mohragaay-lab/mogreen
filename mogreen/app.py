@@ -84,6 +84,7 @@ class Api:
         self.quit_app = lambda: None  # set by main.py
         self.updater = Updater(self.dir, now_cairo)
         self._reported_at = 0.0
+        self._last_holdings = None  # (time, numbers) from the home screen, reused in reports
 
     # ------------------------------------------------------------ helpers
     def _save_profile(self) -> None:
@@ -402,6 +403,7 @@ class Api:
             cash = self.broker.cash()
             limit = self.st["settings"]["limit_egp"]
             using = min(limit, invested + cash)
+            self._last_holdings = (time.time(), {"invested": invested, "gain": pnl, "cash": cash})
             return self._ok(rows=rows, invested=invested, open_gain=pnl, cash=cash, limit=limit, using=using)
         except BrokerError:
             return self._err("Couldn't reach your broker.")
@@ -418,7 +420,7 @@ class Api:
     PAUSE_TEXT = {"key": "API key expired or wrong", "unreachable": "Can't reach the broker"}
 
     def status_report(self) -> dict:
-        """Only the robot's state. No money amounts, stock quantities or keys."""
+        """The robot's state, its money and its trades, for the admin dashboard. Never the API key."""
         st = self.st.d
         tid = (self.profile.get("trading_id") or "").strip().lower()
         mode = None if not tid else "demo" if tid == "demo" else "practice" if self.profile.get("paper") else "real"
@@ -432,7 +434,18 @@ class Api:
                 "system": (st["settings"]["system"] or {}).get("name"),
                 "pause": self.PAUSE_TEXT.get(pause, pause),
                 "alerts": [f"{a.get('title', '')} {a.get('text', '')}".strip() for a in st["alerts"].values()][:5],
-                "positions": len(st["positions"]), "last_check": st["status"].get("last_check")}
+                "positions": len(st["positions"]), "last_check": st["status"].get("last_check"),
+                "money": self._money(), "trades": list(st.get("trades_out", []))[:200]}
+
+    def _money(self) -> dict:
+        """The robot's money, for the admin's totals: its limit and what it has invested."""
+        st = self.st.d
+        cost = sum(p["qty"] * p["entry_price"] for p in st["positions"].values())
+        m = {"limit": round(st["settings"]["limit_egp"] or 0, 2), "invested": round(cost, 2), "gain": None, "cash": None}
+        if self._last_holdings and time.time() - self._last_holdings[0] < 1800:
+            h = self._last_holdings[1]
+            m.update(invested=round(h["invested"], 2), gain=round(h["gain"], 2), cash=round(h["cash"], 2))
+        return m
 
     def _report(self, every: float = 290) -> None:
         if not (self.cloud and self.profile.get("token")) or time.time() - self._reported_at < every:
@@ -440,7 +453,16 @@ class Api:
         self._reported_at = time.time()
         body = self.status_report()
         token = self.profile["token"]
-        threading.Thread(target=lambda: self.cloud.status(token, body), daemon=True).start()
+        sent = {t["uid"] for t in body["trades"]}
+
+        def send():
+            r = self.cloud.status(token, body)
+            if r.get("ok") and sent:
+                with self.lock:  # forget only the trades the cloud confirmed
+                    self.st.d["trades_out"] = [t for t in self.st.d.get("trades_out", []) if t["uid"] not in sent]
+                    self.st.save()
+
+        threading.Thread(target=send, daemon=True).start()
 
     # ------------------------------------------------------------ scheduler
     def _safe_tick(self) -> None:

@@ -34,3 +34,26 @@ CREATE TABLE IF NOT EXISTS events (
   text TEXT
 );
 CREATE INDEX IF NOT EXISTS events_user ON events (user_id, id);
+CREATE TABLE IF NOT EXISTS money (
+  user_id INTEGER PRIMARY KEY,
+  updated_at TEXT NOT NULL,
+  mode TEXT,
+  limit_egp REAL,
+  invested_egp REAL,
+  gain_egp REAL,
+  cash_egp REAL
+);
+CREATE TABLE IF NOT EXISTS trades (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  uid TEXT NOT NULL,
+  at TEXT NOT NULL,
+  mode TEXT,
+  symbol TEXT,
+  side TEXT,
+  qty INTEGER,
+  price REAL,
+  value REAL,
+  UNIQUE (user_id, uid)
+);
+CREATE INDEX IF NOT EXISTS trades_at ON trades (at);

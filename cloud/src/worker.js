@@ -2,7 +2,7 @@ import { SITE } from "./site.js";
 import { SITE_EN } from "./site_en.js";
 import { ADMIN_PAGE } from "./admin_page.js";
 // Mo Green cloud: accounts and the AI system builder.
-// Nothing about anyone's broker, API key or money ever comes here: only the robot's state (running/paused, practice/real).
+// The robot reports its state, its money limit, invested value and trades. API keys never come here.
 
 const PROMPT = `You help a beginner in Egypt describe a stock trading system for the Egyptian Exchange (EGX).
 You only turn THEIR idea into rules. Never recommend specific stocks, never promise or predict returns,
@@ -136,7 +136,7 @@ async function event(env, userId, email, kind, text) {
 }
 
 // ------------------------------------------------------------ status reports from the program
-// Only the robot's state: no money, no API key, no stock amounts.
+// The robot's state, money and trades. Never the API key.
 async function status(env, req, b) {
   const userId = await readToken(env, req);
   if (!userId) return err("Please sign in again.", 401);
@@ -149,6 +149,23 @@ async function status(env, req, b) {
     positions=excluded.positions, last_check=excluded.last_check`)
     .bind(userId, new Date().toISOString(), s(b.version, 20), s(b.state, 20), s(b.mode, 20), s(b.system),
       s(b.pause, 160), alerts, Number.isFinite(b.positions) ? b.positions : null, s(b.last_check, 30)).run();
+  const num = (v) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 1e12 ? v : null);
+  const mode = s(b.mode, 20);
+  if (b.money && typeof b.money === "object") {
+    const m = b.money;
+    await env.DB.prepare(`INSERT INTO money (user_id, updated_at, mode, limit_egp, invested_egp, gain_egp, cash_egp) VALUES (?,?,?,?,?,?,?)
+      ON CONFLICT(user_id) DO UPDATE SET updated_at=excluded.updated_at, mode=excluded.mode, limit_egp=excluded.limit_egp,
+      invested_egp=excluded.invested_egp, gain_egp=excluded.gain_egp, cash_egp=excluded.cash_egp`)
+      .bind(userId, new Date().toISOString(), mode, num(m.limit), num(m.invested), num(m.gain), num(m.cash)).run();
+  }
+  const trades = Array.isArray(b.trades) ? b.trades.slice(0, 200) : [];
+  if (trades.length) {
+    const ins = env.DB.prepare(`INSERT OR IGNORE INTO trades (user_id, uid, at, mode, symbol, side, qty, price, value) VALUES (?,?,?,?,?,?,?,?,?)`);
+    const rows = trades.filter((t) => t && t.uid && (t.side === "buy" || t.side === "sell") && num(t.qty) > 0 && num(t.price) > 0)
+      .map((t) => ins.bind(userId, s(t.uid, 40), s(t.at, 30), mode, s(t.symbol, 20), t.side, Math.round(t.qty), t.price,
+        Math.round(t.qty * t.price * 100) / 100));
+    if (rows.length) await env.DB.batch(rows);
+  }
   if (!prev || prev.state !== b.state || prev.pause !== (b.pause || null)) {
     await event(env, userId, null, "robot", `Robot ${b.state || "?"}${b.pause ? ": " + s(b.pause, 160) : ""} (${b.mode || "?"}, v${b.version || "?"})`);
   }
@@ -169,14 +186,26 @@ const ADMIN_USERS_SQL = `SELECT u.id, u.name, u.email, u.mobile, u.created_at,
   s.updated_at, s.version, s.state, s.mode, s.system, s.pause, s.alerts, s.positions, s.last_check,
   (SELECT MAX(at) FROM events e WHERE e.user_id = u.id AND e.kind = 'login') AS last_login,
   (SELECT COUNT(*) FROM events e WHERE e.user_id = u.id AND e.kind = 'login_fail' AND e.at > datetime('now','-1 day')) AS fails_24h
-  FROM users u LEFT JOIN status s ON s.user_id = u.id`;
+  , m.limit_egp, m.invested_egp, m.gain_egp, m.cash_egp, m.updated_at AS money_at,
+  (SELECT COUNT(*) FROM trades t WHERE t.user_id = u.id) AS trades_all,
+  (SELECT COALESCE(SUM(value),0) FROM trades t WHERE t.user_id = u.id) AS traded_all
+  FROM users u LEFT JOIN status s ON s.user_id = u.id LEFT JOIN money m ON m.user_id = u.id`;
 
 async function adminUsers(env) {
   const r = await env.DB.prepare(ADMIN_USERS_SQL + " ORDER BY u.id DESC").all();
   const unknown = await env.DB.prepare(`SELECT email, MAX(at) AS at, COUNT(*) AS n FROM events
     WHERE kind = 'login_fail' AND user_id IS NULL AND at > datetime('now','-7 day') GROUP BY email ORDER BY at DESC LIMIT 20`).all();
+  // Totals for announcements: real money only (practice and demo are counted apart).
+  const money = await env.DB.prepare(`SELECT mode, COUNT(*) AS clients, COALESCE(SUM(limit_egp),0) AS limits,
+    COALESCE(SUM(invested_egp),0) AS invested FROM money WHERE COALESCE(limit_egp,0) > 0 GROUP BY mode`).all();
+  const periods = {};
+  for (const [k, since] of [["d7", "-7 day"], ["d30", "-30 day"], ["d90", "-90 day"], ["all", "-100 year"]]) {
+    const r2 = await env.DB.prepare(`SELECT mode, COUNT(*) AS trades, COALESCE(SUM(value),0) AS value, COUNT(DISTINCT user_id) AS clients
+      FROM trades WHERE at > strftime('%Y-%m-%dT%H:%M:%S', 'now', ?) GROUP BY mode`).bind(since).all();
+    periods[k] = r2.results || [];
+  }
   return json({ ok: true, now: new Date().toISOString(), users: r.results || [], unknown_logins: unknown.results || [],
-    ai: Boolean(env.ANTHROPIC_API_KEY) });
+    ai: Boolean(env.ANTHROPIC_API_KEY), totals: { money: money.results || [], trades: periods } });
 }
 
 async function adminUserDetail(env, id) {
@@ -186,7 +215,8 @@ async function adminUserDetail(env, id) {
     .bind(id, user.email).all();
   const day = new Date().toISOString().slice(0, 10);
   const builds = await env.DB.prepare("SELECT count FROM builds WHERE user_id = ? AND day = ?").bind(id, day).first();
-  return { ...user, builds_today: builds ? builds.count : 0, events: ev.results || [] };
+  const tr = await env.DB.prepare("SELECT at, mode, symbol, side, qty, price, value FROM trades WHERE user_id = ? ORDER BY at DESC LIMIT 100").bind(id).all();
+  return { ...user, builds_today: builds ? builds.count : 0, events: ev.results || [], trades: tr.results || [] };
 }
 
 async function adminReset(env, id) {
@@ -213,7 +243,8 @@ async function adminAsk(env, id, question) {
   if (!env.ANTHROPIC_API_KEY) return err("Add the Claude API key first (run Setup Cloud and paste it).", 503);
   const u = await adminUserDetail(env, id);
   if (!u) return err("User not found.", 404);
-  const { mobile, ...record } = u;
+  const { mobile, trades, ...record } = u;
+  record.recent_trades = (trades || []).slice(0, 10);
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },

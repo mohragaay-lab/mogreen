@@ -62,6 +62,7 @@ class State:
                        "market": None, "offline_since": None},
             "alerts": {},
             "log": [],
+            "trades_out": [],  # fills not yet sent to the admin dashboard
         }
         if self.path.exists():
             saved = json.loads(self.path.read_text(encoding="utf-8"))
@@ -321,6 +322,10 @@ class Robot:
 
     def _apply_fill(self, rec: dict, qty: int, price: float) -> None:
         rec["filled"] = rec.get("filled", 0) + qty
+        out = self.st.d.setdefault("trades_out", [])
+        out.append({"uid": f"{rec['id']}-{rec['filled']}", "at": self.clock().isoformat(timespec="seconds"),
+                    "symbol": rec["symbol"], "side": rec["side"], "qty": qty, "price": round(float(price), 3)})
+        del out[:-500]
         sym, pos = rec["symbol"], self.st["positions"]
         if rec["side"] == "buy":
             p = pos.get(sym, {"qty": 0, "entry_price": price, "entry_date": str(self.clock().date())})
