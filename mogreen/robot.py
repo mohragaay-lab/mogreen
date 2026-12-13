@@ -220,6 +220,10 @@ class Robot:
                        "Make a new key on younit.io and paste it here. Nothing trades until then.", "update_key")
             self.log("Paused: the API key stopped working.", "red")
         elif exc.kind in ("unreachable", "other", "device"):
+            if exc.kind == "device":
+                self.alert("device", "red", "Windows needs to confirm this PC for trading.",
+                           f"EFG registers your PC's security chip before the first real order. If Windows shows a "
+                           f"security prompt, click Yes. Details: {str(exc)[:160]}")
             s["fails"] += 1
             if s["fails"] >= 2 and s["pause"] != "unreachable":
                 s["pause"] = "unreachable"
@@ -319,6 +323,11 @@ class Robot:
         else:
             rec["status"] = "failed"  # safe to try again
             self.log(f"Checked with the broker: the {rec['side']} order for {rec['symbol']} didn't go through.")
+            if rec["side"] == "buy":  # let today's plan try this buy again (at most 3 tries)
+                for b in (self.st["plan"] or {}).get("buys", []):
+                    if b["symbol"] == rec["symbol"] and b.get("tries", 1) < 3:
+                        b["tries"] = b.get("tries", 1) + 1
+                        b["done"] = False
 
     def _apply_fill(self, rec: dict, qty: int, price: float) -> None:
         rec["filled"] = rec.get("filled", 0) + qty
@@ -470,6 +479,7 @@ class Robot:
                     continue
                 if exc.kind in ("unreachable", "other", "device"):
                     rec["status"] = "unknown"  # don't resend: check with the broker next time
+                    self.log(f"{side.title()} order for {sym} didn't get a clear answer from the broker: {exc}", "amber")
                     raise
                 rec["status"] = "failed"
                 if exc.kind == "no_cash":
@@ -518,6 +528,14 @@ class Robot:
     def _do_buys(self) -> None:
         plan, s = self.st["plan"], self.system
         limit = self.st["settings"]["limit_egp"]
+        today = str(self.clock().date())
+        for b in plan["buys"]:  # a buy whose order never reached the broker gets another try (max 3)
+            if b.get("done") and "tries" not in b and not any(
+                    o["symbol"] == b["symbol"] and o["side"] == "buy" and o.get("date") == today and o.get("order_id")
+                    for o in self.st["orders"].values()) and any(
+                    o["symbol"] == b["symbol"] and o["side"] == "buy" and o.get("date") == today and o["status"] == "failed"
+                    for o in self.st["orders"].values()) and b["symbol"] not in self.st["positions"]:
+                b["done"], b["tries"] = False, 2
         pending = [b for b in plan["buys"] if not b.get("done")]
         if not pending:
             return

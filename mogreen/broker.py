@@ -115,8 +115,8 @@ class EFGBroker(Broker):
         if isinstance(exc, E.DeviceBindingError):
             return BrokerError(str(exc), "device")
         if isinstance(exc, (OSError, TimeoutError, ConnectionError)) or "timeout" in str(exc).lower():
-            return BrokerError(str(exc), "unreachable")
-        return BrokerError(str(exc))
+            return BrokerError(f"{type(exc).__name__}: {exc}", "unreachable")
+        return BrokerError(f"{type(exc).__name__}: {exc}")
 
     def _call(self, fn, *a, **k):
         try:
