@@ -68,3 +68,38 @@ def test_status_report_money_and_trades_but_no_key(tmp_path):
     assert rep["mode"] == "real" and rep["money"]["limit"] == 10000 and rep["money"]["invested"] == 800
     assert rep["trades"][0]["symbol"] == "COMI" and rep["trades"][0]["qty"] == 10 and rep["trades"][0]["uid"] == "ab12-10"
     assert "1234" not in json.dumps(rep)  # trading ID / key never sent
+
+
+def test_monthly_saving_backtest_and_benchmark():
+    import numpy as np, pandas as pd
+    from mogreen.backtest import run, buy_and_hold
+    from mogreen import system as S
+    idx = pd.bdate_range("2023-01-02", periods=300)
+    data = {}
+    for k in range(6):
+        c = 50 * np.exp(np.cumsum(np.full(300, 0.002 + k * 0.0005)))
+        data[f"S{k}"] = pd.DataFrame({"open": c, "high": c * 1.01, "low": c * 0.99, "close": c, "volume": 2e6}, index=idx)
+    sysd = json.loads(open("systems/trend_follower.json").read())
+    r0 = run(sysd, data, capital=10000)
+    r1 = run(sysd, data, capital=10000, monthly_add=1000)
+    months = len({(d.year, d.month) for d in r1.equity.index}) - 1
+    assert r1.stats["put_in"] == 10000 + 1000 * months
+    assert r0.stats["put_in"] == 10000 and r1.stats["final"] > r0.stats["final"]
+    b = buy_and_hold(data["S0"], r1.equity.index, 10000, 1000)
+    assert b.iloc[-1] > 10000 + 1000 * months  # rising prices: worth more than put in
+
+
+def test_intraday_recorder(tmp_path):
+    from datetime import date, datetime
+    from types import SimpleNamespace as NS
+    from mogreen import intraday
+    class C:
+        def list_same_day_eligible(self): return [NS(symbol="COMI"), NS(symbol="ETEL")]
+        def today_candles(self, sym, minutes=1, timeout=8):
+            return [NS(timestamp=datetime(2026, 12, 13, 10, m), open=1, high=2, low=1, close=1.5, volume=100) for m in range(3)]
+    assert intraday.eligible(C(), ["ETEL", "HRHO", "COMI"]) == ["ETEL", "COMI"]
+    assert intraday.due(datetime(2026, 12, 13, 14, 45), tmp_path)
+    assert not intraday.due(datetime(2026, 12, 13, 12, 0), tmp_path)
+    assert intraday.record_day(C(), ["COMI"], tmp_path, date(2026, 12, 13)) == 1
+    assert not intraday.due(datetime(2026, 12, 13, 15, 0), tmp_path)
+    assert intraday.days_recorded(tmp_path) == 1

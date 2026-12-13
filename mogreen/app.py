@@ -12,16 +12,19 @@ import sys
 import threading
 import time
 import traceback
+
+import pandas as pd
 from datetime import date
 from pathlib import Path
 
 from . import system as S
-from .backtest import run as run_backtest
+from .backtest import buy_and_hold, run as run_backtest
 from .broker import BrokerError, EFGBroker
 from .data import History, liquid_symbols
 from .messages import to_arabic
 from .robot import Robot, State, now_cairo
 from .updater import Updater
+from . import intraday
 
 APP_NAME = "Mo Green"
 from .version import VERSION
@@ -235,6 +238,7 @@ class Api:
             extra = []
             if self.st["settings"]["system"] and self.st["settings"]["system"].get("market_filter"):
                 extra = [self.st["settings"]["system"]["market_filter"]["symbol"]]
+            extra += [b for b in self.BENCHMARKS if b not in extra]
             todo = todo + extra
             d["total"] = len(todo)
             for s in todo:
@@ -290,28 +294,76 @@ class Api:
         Path(p if isinstance(p, str) else p[0]).write_text(json.dumps(s, indent=1), "utf-8")
         return self._ok()
 
-    def backtest(self, start: str = "2018-01-01", capital: float = 1000.0) -> dict:
-        s = self.draft_system
+    BENCHMARKS = ("EGX30ETF", "EGX30")
+
+    def backtest(self, start: str = "2018-01-01", capital: float = 10000.0, monthly: float = 0.0,
+                 which: str = "draft") -> dict:
+        """Test a system on past prices: start date, starting money and money added every month."""
+        s = self.draft_system if which == "draft" else self.st["settings"]["system"]
         if not s:
             return self._err("Choose a system first.")
+        try:
+            capital, monthly = float(capital), float(monthly or 0)
+        except (TypeError, ValueError):
+            return self._err("Type the amounts as numbers.")
+        if not 1000 <= capital <= 100_000_000:
+            return self._err("Start with between EGP 1,000 and EGP 100,000,000.")
+        if not 0 <= monthly <= 10_000_000:
+            return self._err("The monthly amount must be between 0 and EGP 10,000,000.")
         if self.download["running"] or not self.download.get("finished_on"):
             if not list(self.history.folder.glob("*.csv")):
                 return self._err("Still downloading prices. The test runs as soon as they're ready.", waiting=True)
         syms = self.history.universe() if self.history.client else [p.stem for p in self.history.folder.glob("*.csv") if not p.stem.startswith("_")]
+        skip = set(self.BENCHMARKS)
         if s.get("market_filter"):
-            syms = [x for x in syms if x != s["market_filter"]["symbol"]]
-        data = self.history.load_all(syms)
+            skip.add(s["market_filter"]["symbol"])
+        data = self.history.load_all([x for x in syms if x not in skip])
         market = None
         if s.get("market_filter"):
             m = self.history.load(s["market_filter"]["symbol"])
             market = m if len(m) else None
-        r = run_backtest(s, data, market, capital=capital,
-                         commission_pct=self.st["settings"]["commission_pct"], start=start)
+        r = run_backtest(s, data, market, capital=capital, commission_pct=self.st["settings"]["commission_pct"],
+                         start=start, monthly_add=monthly)
         eq = r.equity
+        if eq.empty:
+            return self._err("No prices for that period yet. Try a later start year.")
+        bench_name, bench = None, None
+        for b in self.BENCHMARKS:
+            px = self.history.load(b)
+            if len(px) >= 200 and px.index[0] <= eq.index[0] + pd.Timedelta(days=10):
+                bench_name, bench = b, buy_and_hold(px, eq.index, capital, monthly, self.st["settings"]["commission_pct"])
+                break
         step = max(1, len(eq) // 200)
-        points = [[str(d.date()), round(float(v), 2)] for d, v in eq.iloc[::step].items()]
-        return self._ok(stats=r.stats, curve=points, rules=S.describe(s), name=s["name"],
-                        market_index=market is not None)
+        idx = eq.index[::step].append(eq.index[-1:]).unique()
+        curve = [[str(d.date()), round(float(eq[d]), 2), round(float(r.put_in[d]), 2),
+                  (round(float(bench[d]), 2) if bench is not None and bench[d] == bench[d] else None)] for d in idx]
+        st = dict(r.stats)
+        if which == "draft":
+            self._draft_test = {k: st.get(k) for k in ("start", "end", "put_in", "final", "profit_pct", "cagr_pct",
+                                                       "max_drawdown_pct", "trades", "win_rate_pct")}
+            self._draft_test.update(capital=capital, monthly=monthly)
+            self._draft_test_for = id(s)
+        if bench is not None:
+            st["bench_final"] = round(float(bench.dropna().iloc[-1]), 2)
+            st["bench_name"] = bench_name
+        return self._ok(stats=st, curve=curve, rules=S.describe(s), name=s["name"],
+                        market_index=market is not None, monthly=monthly, capital=capital, start=str(eq.index[0].date()))
+
+    def system_info(self) -> dict:
+        """The running system in plain words, for the "About my system" window on the home screen."""
+        s = self.st["settings"]["system"]
+        if not s:
+            return self._err("No system chosen yet.")
+        return self._ok(name=s.get("name", ""), description=s.get("description", ""), rules=S.describe(s),
+                        code=S.to_code(s), last_test=self.profile.get("last_test"))
+
+    def test_my_system(self) -> dict:
+        """Open the running system on the test screen (without changing anything)."""
+        s = self.st["settings"]["system"]
+        if not s:
+            return self._err("No system chosen yet.")
+        self.draft_system = s
+        return self._ok(name=s.get("name", ""), rules=S.describe(s))
 
     def ai_build(self, messages: list[dict]) -> dict:
         """Ask the AI builder (through Mo Green's cloud) to turn plain words into a system."""
@@ -337,6 +389,9 @@ class Api:
         else:
             self.st["settings"]["system"] = self.draft_system
             self.st.save()
+        test = getattr(self, "_draft_test", None) if getattr(self, "_draft_test_for", None) == id(self.draft_system) else None
+        self.profile["last_test"] = test if test else None
+        self._save_profile()
         return self._ok()
 
     # ------------------------------------------------------------ money & running
@@ -473,6 +528,29 @@ class Api:
             except Exception:  # noqa: BLE001  the robot must keep running
                 traceback.print_exc()
 
+    def _maybe_record_intraday(self, now) -> None:
+        """After the close, save today's minute candles (see intraday.py). Runs in the background."""
+        folder = self.dir / "intraday"
+        if getattr(self, "_recording", False) or getattr(self.broker, "demo", False):
+            return
+        if not (self.broker is not None and hasattr(self.broker, "c") and intraday.due(now, folder)):
+            return
+        self._recording = True
+
+        def work():
+            try:
+                have = self.history.load_all([p.stem for p in self.history.folder.glob("*.csv") if not p.stem.startswith("_")])
+                liquid = sorted(liquid_symbols(have, 40_000_000),
+                                key=lambda x: -float((have[x]["close"] * have[x]["volume"]).tail(60).mean()))
+                syms = intraday.eligible(self.broker.c, liquid)
+                intraday.record_day(self.broker.c, syms, folder, now.date())
+            except Exception:  # noqa: BLE001  never disturb the robot
+                traceback.print_exc()
+            finally:
+                self._recording = False
+
+        threading.Thread(target=work, daemon=True).start()
+
     def scheduler(self, stop_event: threading.Event) -> None:
         while not stop_event.is_set():
             now = now_cairo()
@@ -482,6 +560,7 @@ class Api:
             self._safe_tick()  # sells and checks go on even while prices download
             self._report()
             self.updater.check()
+            self._maybe_record_intraday(now)
             if self.updater.due():
                 self.updater.install(self.quit_app)
             stop_event.wait(TICK_SECONDS if now.hour >= 10 else 60)

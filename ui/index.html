@@ -141,17 +141,27 @@ ul.log{list-style:none;margin:0;padding:0;max-height:290px;overflow:auto}ul.log 
 
 <!-- 6 Review -->
 <main class="screen" id="s-review"><div class="col" style="gap:16px">
-  <div><h1 data-t="review_title"></h1><p class="sub" data-t="review_sub"></p></div>
+  <div><h1 id="rvTitle" data-t="review_title"></h1><p class="sub" id="rvSub" data-t="review_sub"></p></div>
   <div class="row" style="gap:24px">
     <section class="grow"><h2 id="rvName" style="margin-bottom:4px"></h2><ul class="rules" id="rvRules" style="list-style:none;margin:0;padding:0"></ul></section>
     <section class="col grow"><h2 data-t="past_title"></h2>
+      <div class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <label class="f" style="flex:0 0 auto"><span data-t="t_start"></span><select id="rvYear"></select></label>
+        <label class="f" style="flex:1 1 130px"><span data-t="t_amount"></span><input id="rvAmt" inputmode="numeric" value="10,000"></label>
+        <label class="f" style="flex:1 1 130px"><span data-t="t_monthly"></span><input id="rvMon" inputmode="numeric" value="0"></label>
+        <button class="btn" style="min-height:46px" onclick="runTest()" data-t="t_run"></button>
+      </div>
+      <div class="chips" id="rvChips"></div>
       <div id="rvWait" class="small"></div>
-      <svg id="rvChart" viewBox="0 0 400 110" style="width:100%;height:110px;background:var(--soft);border-radius:14px" role="img" aria-label="Backtest chart"></svg>
-      <div class="row" style="gap:10px"><div class="stat"><span class="small" data-t="became"></span><b id="rvFinal">–</b></div><div class="stat"><span class="small" data-t="worst"></span><b id="rvDD">–</b></div></div>
-      <div class="row" style="gap:10px"><div class="stat"><span class="small" data-t="trades"></span><b id="rvTrades">–</b></div><div class="stat"><span class="small" data-t="winrate"></span><b id="rvWin">–</b></div></div>
-      <label class="banner b-amber" style="cursor:pointer"><input type="checkbox" id="rvOk" style="width:20px;height:20px;flex:none" onchange="$('rvGo').disabled=!this.checked"><span data-t="understand"></span></label>
+      <svg id="rvChart" viewBox="0 0 400 150" style="width:100%;height:150px;background:var(--soft);border-radius:14px" role="img" aria-label="Backtest chart"></svg>
+      <div class="row small" id="rvLegend" style="gap:14px;flex-wrap:wrap"></div>
+      <div class="row" style="gap:10px"><div class="stat"><span class="small" data-t="t_put"></span><b id="rvPut">–</b></div><div class="stat"><span class="small" data-t="became"></span><b id="rvFinal">–</b></div><div class="stat"><span class="small" data-t="t_profit"></span><b id="rvProfit">–</b></div></div>
+      <div class="row" style="gap:10px"><div class="stat"><span class="small" data-t="worst"></span><b id="rvDD">–</b></div><div class="stat"><span class="small" data-t="trades"></span><b id="rvTrades">–</b></div><div class="stat"><span class="small" data-t="winrate"></span><b id="rvWin">–</b></div></div>
+      <div id="rvBench" class="small"></div>
+      <label class="banner b-amber" id="rvOkWrap" style="cursor:pointer"><input type="checkbox" id="rvOk" style="width:20px;height:20px;flex:none" onchange="$('rvGo').disabled=!this.checked"><span data-t="understand"></span></label>
     </section></div>
-  <div class="row" style="justify-content:space-between"><button class="btn2" onclick="go('choose')" data-t="back_change"></button><button class="btn" id="rvGo" disabled onclick="useSystem()" data-t="understand_go"></button></div>
+  <div class="row" style="justify-content:space-between" id="rvNav"><button class="btn2" onclick="go('choose')" data-t="back_change"></button><button class="btn" id="rvGo" disabled onclick="useSystem()" data-t="understand_go"></button></div>
+  <div class="row" style="display:none" id="rvHomeNav"><button class="btn2" onclick="go('home')" data-t="back_home2"></button></div>
 </div></main>
 
 <!-- 7 Limit (also used for Add money) -->
@@ -205,6 +215,11 @@ ul.log{list-style:none;margin:0;padding:0;max-height:290px;overflow:auto}ul.log 
   <button class="choice sel" id="chKeep" onclick="pick('ch','Keep')"><span class="dot"></span><span><b data-t="let_new"></b><br><span class="small" data-t="let_new_sub"></span></span></button>
   <button class="choice" id="chSell" onclick="pick('ch','Sell')"><span class="dot"></span><span><b data-t="sell_first"></b><br><span class="small" data-t="sell_first_sub"></span></span></button>
   <div class="row" style="justify-content:flex-end"><button class="btn2" onclick="closeM()" data-t="cancel"></button><button class="btn" onclick="doChange()" data-t="continue"></button></div></div></div>
+<div class="modal" id="mInfo"><div style="max-width:620px;max-height:86vh;overflow:auto"><h2 style="font-size:22px" id="inName"></h2><p class="sub" id="inDesc"></p>
+  <ul class="rules" id="inRules" style="list-style:none;margin:0;padding:0"></ul>
+  <div class="card col" style="gap:6px;padding:14px 16px"><b data-t="in_how"></b><span class="small" data-t="in_how_text"></span></div>
+  <div id="inTest" class="card col" style="gap:6px;padding:14px 16px"></div>
+  <div class="row" style="justify-content:flex-end;flex-wrap:wrap"><button class="btn2" onclick="copyCode()" id="inCopy" data-t="in_copy"></button><button class="btn2" onclick="closeM()" data-t="close"></button><button class="btn" onclick="testMine()" data-t="in_test"></button></div></div></div>
 <div class="modal" id="mKey"><div><h2 style="font-size:22px" data-t="new_key"></h2><p class="sub" data-t="new_key_sub"></p>
   <label class="f"><span data-t="f_key"></span><input id="nkKey" type="password"></label><div class="err" id="nkErr"></div>
   <div class="row" style="justify-content:flex-end"><button class="btn2" onclick="closeM()" data-t="cancel"></button><button class="btn" onclick="doKey()" data-t="save_key"></button></div></div></div>
@@ -233,7 +248,7 @@ send:"Send",back:"Back",so_far:"Your system so far",test_it:"Test it on past pri
 ai_hello:"Hi! What's your trading idea? For example: \"Buy strong stocks when they break above the 21-day average and sell if they drop 7%.\"",
 chips:["Buy when the price breaks a 20-day high","Buy when the price is above EMA21","Sell if it drops 8%","I'm not sure, help me choose"],
 review_title:"Check your system before it goes live",review_sub:"This is exactly what your robot will do. If something looks wrong, go back and change it.",
-past_title:"How it did on past prices (since 2018)",became:"EGP 10,000 became",worst:"Worst drop",trades:"Trades",winrate:"Winning trades",
+past_title:"Test it on past prices",became:"It became",worst:"Worst drop",trades:"Trades",winrate:"Winning trades",
 understand:"I understand these are results on past prices. Future results can be different, and I can lose money.",back_change:"Back: change system",understand_go:"I understand, continue",
 waiting_prices:"Waiting for past prices to finish downloading… the test runs as soon as they're ready.",
 limit_title:"How much can your robot use?",limit_sub:"Choose the most money the robot may trade with. It will never use more than this, even if your account has more.",
@@ -253,7 +268,7 @@ sell_all:"Sell everything",sell_all_sub:"The robot sells all its stocks at the n
 change_q:"Change your system?",change_sub:"Your robot holds {n} stocks. What should happen to them?",let_new:"Let the new system manage them",let_new_sub:"The new rules decide when to sell them.",
 sell_first:"Sell them first",sell_first_sub:"The robot sells them, then starts fresh with the new system.",
 new_key:"Paste your new API key",new_key_sub:"Make a new key on younit.io, copy it and paste it here. The robot starts again right away.",save_key:"Save key",
-reconnect:"Reconnect",update_key:"Update key",upd_ready:"New version {v} is ready.",upd_btn:"Install update",upd_busy:"It installs after the market closes (14:45), so your robot is never interrupted.",upd_wait:"It will install by itself after 14:45 today. Keep Mo Green open.",upd_manual:"Download it from the Mo Green website.",upd_installing:"Installing… Mo Green will restart in a moment.",go_real:"Switch to real money",steps:["Account","Connect","System","Review","Limit","Start"]},
+reconnect:"Reconnect",update_key:"Update key",review_title_home:"Test your system",review_sub_home:"Change the numbers and press Test. Nothing changes in your running robot.",t_start:"Start in",t_amount:"Starting money (EGP)",t_monthly:"Add every month (EGP, 0 = no)",t_run:"Test",t_put:"You put in",t_profit:"Profit",t_bench:"Just buying the {b} fund with the same money: EGP {v}",t_nobench:"",t_sys_line:"Your system",t_put_line:"Money you put in",t_bench_line:"Buying the EGX30 fund",back_home2:"Done",about_sys:"About my system",in_how:"How it trades",in_how_text:"Every market day (Sunday to Thursday) it plans at 10:15 from yesterday's closing prices, places orders from 10:30 to 14:15, and checks every 5 minutes. Keep your PC on and Mo Green open in those hours.",in_copy:"Copy system code",in_copied:"Copied",in_test:"Test with my own numbers",close:"Close",in_last:"When you chose it, the test said: EGP {put} put in since {start} became EGP {fin} (worst drop {dd}%, {tr} trades).",in_nolast:"Press \"Test with my own numbers\" to see how it did on past prices.",upd_ready:"New version {v} is ready.",upd_btn:"Install update",upd_busy:"It installs after the market closes (14:45), so your robot is never interrupted.",upd_wait:"It will install by itself after 14:45 today. Keep Mo Green open.",upd_manual:"Download it from the Mo Green website.",upd_installing:"Installing… Mo Green will restart in a moment.",go_real:"Switch to real money",steps:["Account","Connect","System","Review","Limit","Start"]},
 ar:{welcome_title:"أهلاً بك في Mo Green",welcome_sub:"هنجهّز روبوت التداول بتاعك. الموضوع بياخد حوالي 10 دقايق، وهنشرح لك كل خطوة. اختار اللغة:",
 tab_new:"أنا جديد",tab_old:"عندي حساب",title_new:"اعمل حسابك",title_old:"تسجيل الدخول",signup_sub:"الحساب ده لـ Mo Green بس. هتربط حساب السمسرة في الخطوة الجاية. Mo Green بيسجّل حالة الروبوت وحد الفلوس والعمليات اللي بيعملها، علشان نساعدك ونطلع إجماليات. مفتاح الـ API عمره ما بيخرج من جهازك.",
 f_name:"الاسم بالكامل",f_mobile:"رقم الموبايل",f_email:"البريد الإلكتروني",f_password:"كلمة السر",pass_hint:"8 حروف على الأقل، وفيها رقم واحد على الأقل.",btn_new:"اعمل الحساب",btn_old:"دخول",
@@ -276,7 +291,7 @@ send:"ابعت",back:"رجوع",so_far:"نظامك لحد دلوقتي",test_it:
 ai_hello:"أهلاً! إيه فكرتك في التداول؟ مثلاً: \"اشتري الأسهم القوية لما تعدّي متوسط 21 يوم، وبيع لو نزلت 7%.\"",
 chips:["اشتري لما السعر يعمل أعلى سعر في 20 يوم","اشتري لما السعر يكون فوق EMA21","بيع لو نزل 8%","مش متأكد، ساعدني أختار"],
 review_title:"راجع نظامك قبل التشغيل",review_sub:"ده بالظبط اللي الروبوت هيعمله. لو في حاجة مش مظبوطة، ارجع وغيّرها.",
-past_title:"نتيجته على الأسعار اللي فاتت (من 2018)",became:"10,000 جنيه بقوا",worst:"أكبر نزول",trades:"عدد الصفقات",winrate:"الصفقات الكسبانة",
+past_title:"جرّبه على الأسعار اللي فاتت",became:"بقوا",worst:"أكبر نزول",trades:"عدد الصفقات",winrate:"الصفقات الكسبانة",
 understand:"فاهم إن دي نتايج على أسعار فاتت. النتايج الجاية ممكن تختلف، وممكن أخسر فلوس.",back_change:"رجوع: غيّر النظام",understand_go:"فاهم، كمّل",
 waiting_prices:"مستنيين الأسعار القديمة تخلص تنزيل… التجربة هتشتغل أول ما تجهز.",
 limit_title:"الروبوت يستخدم كام؟",limit_sub:"اختار أقصى مبلغ الروبوت يتداول بيه. عمره ما هيستخدم أكتر من كده، حتى لو حسابك فيه أكتر.",
@@ -296,7 +311,7 @@ sell_all:"بيع كل حاجة",sell_all_sub:"الروبوت يبيع كل أس�
 change_q:"تغيّر النظام؟",change_sub:"الروبوت معاه {n} أسهم. تحب إيه يحصل لهم؟",let_new:"خلّي النظام الجديد يديرهم",let_new_sub:"القواعد الجديدة تقرر إمتى تبيعهم.",
 sell_first:"بيعهم الأول",sell_first_sub:"الروبوت يبيعهم، وبعدين يبدأ من جديد بالنظام الجديد.",
 new_key:"الصق مفتاح الـ API الجديد",new_key_sub:"اعمل مفتاح جديد على younit.io، انسخه والصقه هنا. الروبوت هيرجع يشتغل على طول.",save_key:"احفظ المفتاح",
-reconnect:"اتصل تاني",update_key:"حدّث المفتاح",upd_ready:"فيه نسخة جديدة {v} جاهزة.",upd_btn:"ثبّت التحديث",upd_busy:"هتتثبت بعد ما البورصة تقفل (2:45)، علشان الروبوت ما يتقطعش.",upd_wait:"هتتثبت لوحدها النهارده بعد 2:45. سيب Mo Green مفتوح.",upd_manual:"حمّلها من موقع Mo Green.",upd_installing:"بنثبّت النسخة الجديدة… Mo Green هيفتح تاني كمان شوية.",go_real:"حوّل لفلوس حقيقية",steps:["الحساب","الربط","النظام","المراجعة","الحد","التشغيل"]}
+reconnect:"اتصل تاني",update_key:"حدّث المفتاح",review_title_home:"جرّب نظامك",review_sub_home:"غيّر الأرقام ودوس جرّب. مفيش حاجة هتتغير في الروبوت الشغّال.",t_start:"ابدأ من",t_amount:"المبلغ في الأول (جنيه)",t_monthly:"زوّد كل شهر (جنيه، 0 = لا)",t_run:"جرّب",t_put:"إنت حطيت",t_profit:"المكسب",t_bench:"لو اشتريت صندوق {b} بنفس الفلوس: {v} جنيه",t_nobench:"",t_sys_line:"نظامك",t_put_line:"الفلوس اللي حطيتها",t_bench_line:"شراء صندوق EGX30",back_home2:"تمام",about_sys:"عن نظامي",in_how:"بيتداول إزاي",in_how_text:"كل يوم بورصة (من الأحد للخميس) بيخطط الساعة 10:15 من أسعار قفل امبارح، وبيحط الأوامر من 10:30 لـ 2:15، وبيراجع كل 5 دقايق. سيب الكمبيوتر شغّال وMo Green مفتوح في الوقت ده.",in_copy:"انسخ كود النظام",in_copied:"اتنسخ",in_test:"جرّبه بأرقامي",close:"اقفل",in_last:"لما اخترته، التجربة قالت: {put} جنيه من {start} بقوا {fin} جنيه (أكبر نزول {dd}%، {tr} عملية).",in_nolast:"دوس \"جرّبه بأرقامي\" علشان تشوف نتيجته على الأسعار اللي فاتت.",upd_ready:"فيه نسخة جديدة {v} جاهزة.",upd_btn:"ثبّت التحديث",upd_busy:"هتتثبت بعد ما البورصة تقفل (2:45)، علشان الروبوت ما يتقطعش.",upd_wait:"هتتثبت لوحدها النهارده بعد 2:45. سيب Mo Green مفتوح.",upd_manual:"حمّلها من موقع Mo Green.",upd_installing:"بنثبّت النسخة الجديدة… Mo Green هيفتح تاني كمان شوية.",go_real:"حوّل لفلوس حقيقية",steps:["الحساب","الربط","النظام","المراجعة","الحد","التشغيل"]}
 };
 let L = "en", S = {}, draft = null, ready = [], readyPick = 0, picks = {st:"Keep", ch:"Keep"}, limitMode = false, chatMsgs = [];
 const $ = id => document.getElementById(id);
@@ -317,10 +332,11 @@ async function pickLang(l){ L = l; await api("set_language", l); applyLang(); go
 
 const ORDER = ["signup","connect","choose","review","limit","golive"];
 function renderSteps(){
-  const cur = window._screen; const i = (cur === "limit" && limitMode) ? -1 : ORDER.indexOf(cur === "builder" ? "choose" : cur);
+  const cur = window._screen; const i = (cur === "limit" && limitMode) || (cur === "review" && reviewHome) ? -1 : ORDER.indexOf(cur === "builder" ? "choose" : cur);
   $("steps").innerHTML = i < 0 ? "" : t("steps").map((s,j) => `<li class="${j<i?'done':j===i?'now':''}"><span>${j<i?'✓':j+1}</span>${s}</li>`).join("");
 }
 function go(name){
+  if (name !== "review") reviewHome = false;
   document.querySelectorAll(".screen").forEach(e => e.classList.remove("on"));
   $("s-"+name).classList.add("on"); window._screen = name; renderSteps();
   if (name === "choose") loadReady();
@@ -373,16 +389,42 @@ const RK = {"Buys only":"بيشتري بس","Buys when":"بيشتري لما","H
 function showRules(el, rules){ el.innerHTML = Object.entries(rules).map(([k,v]) => `<li><b>${esc(L==="ar" ? (RK[k]||k) : k)}</b><span>${v.map(esc).join("<br>")}</span></li>`).join(""); }
 
 // ---- review
+let reviewHome = false;
+function setupTestInputs(){
+  const y = $("rvYear"); if (!y.options.length) { for (let k = 2018; k <= 2025; k++) y.insertAdjacentHTML("beforeend", `<option>${k}</option>`); }
+  $("rvChips").innerHTML = [1000, 10000, 100000, 1000000].map(v => `<button class="chip" onclick="$('rvAmt').value='${egp(v)}';runTest()">EGP ${egp(v)}</button>`).join("");
+  $("rvTitle").textContent = t(reviewHome ? "review_title_home" : "review_title"); $("rvSub").textContent = t(reviewHome ? "review_sub_home" : "review_sub");
+  $("rvNav").style.display = reviewHome ? "none" : ""; $("rvOkWrap").style.display = reviewHome ? "none" : ""; $("rvHomeNav").style.display = reviewHome ? "" : "none"; }
 async function runTest(){
+  setupTestInputs();
   $("rvOk").checked = false; $("rvGo").disabled = true; $("rvName").textContent = draft?.name || ""; if (draft) showRules($("rvRules"), draft.rules);
-  ["rvFinal","rvDD","rvTrades","rvWin"].forEach(i => $(i).textContent = "…"); $("rvChart").innerHTML = ""; $("rvWait").textContent = "";
-  const r = await api("backtest", "2018-01-01", 10000);
-  if (!r.ok){ $("rvWait").textContent = r.waiting ? t("waiting_prices") : r.error; if (r.waiting) setTimeout(() => window._screen==="review" && runTest(), 20000); return; }
-  const s = r.stats; $("rvFinal").textContent = "EGP " + egp(s.final); $("rvDD").textContent = s.max_drawdown_pct + "%";
-  $("rvTrades").textContent = s.trades; $("rvWin").textContent = s.win_rate_pct + "%";
-  const ys = r.curve.map(p => p[1]), lo = Math.min(...ys), hi = Math.max(...ys), n = ys.length;
-  const pts = ys.map((y,i) => `${(i/(n-1||1)*400).toFixed(1)},${(105 - (y-lo)/((hi-lo)||1)*100).toFixed(1)}`).join(" ");
-  $("rvChart").innerHTML = `<polyline points="${pts}" fill="none" stroke="#00A804" stroke-width="2"/>`; }
+  ["rvPut","rvFinal","rvProfit","rvDD","rvTrades","rvWin"].forEach(i => $(i).textContent = "…"); $("rvChart").innerHTML = ""; $("rvWait").textContent = ""; $("rvBench").textContent = ""; $("rvLegend").innerHTML = "";
+  const r = await api("backtest", $("rvYear").value + "-01-01", num($("rvAmt").value), num($("rvMon").value), reviewHome ? "running" : "draft");
+  if (!r.ok){ ["rvPut","rvFinal","rvProfit","rvDD","rvTrades","rvWin"].forEach(i => $(i).textContent = "–"); $("rvWait").textContent = r.waiting ? t("waiting_prices") : r.error; if (r.waiting) setTimeout(() => window._screen==="review" && runTest(), 20000); return; }
+  const s = r.stats; $("rvPut").textContent = "EGP " + egp(s.put_in); $("rvFinal").textContent = "EGP " + egp(s.final);
+  $("rvProfit").textContent = (s.profit >= 0 ? "+" : "−") + "EGP " + egp(Math.abs(s.profit)) + " (" + s.profit_pct + "%)"; $("rvProfit").className = s.profit >= 0 ? "pos" : "neg";
+  $("rvDD").textContent = s.max_drawdown_pct + "%"; $("rvTrades").textContent = s.trades; $("rvWin").textContent = s.win_rate_pct + "%";
+  $("rvBench").textContent = s.bench_final ? t("t_bench", {b: s.bench_name === "EGX30ETF" ? "EGX30" : s.bench_name, v: egp(s.bench_final)}) : "";
+  drawTest(r.curve); }
+function drawTest(curve){
+  const W = 400, H = 150, P = 6, n = curve.length; const all = curve.flatMap(p => [p[1], p[2], p[3]]).filter(v => v != null);
+  const lo = Math.min(...all), hi = Math.max(...all);
+  const X = i => (i/(n-1||1)*(W-2*P)+P).toFixed(1), Y = v => (H-P - (v-lo)/((hi-lo)||1)*(H-2*P-14)).toFixed(1);
+  const line = (k, color, dash) => { const pts = curve.map((p,i) => p[k] == null ? null : `${X(i)},${Y(p[k])}`).filter(Boolean).join(" ");
+    return pts ? `<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" ${dash ? 'stroke-dasharray="4 3"' : ""}/>` : ""; };
+  const hasB = curve.some(p => p[3] != null);
+  $("rvChart").innerHTML = line(2, "#8A9893", true) + (hasB ? line(3, "#1F5FBF") : "") + line(1, "#00A804")
+    + `<text x="${P}" y="12" font-size="10" fill="#5B6963">EGP ${egp(hi)}</text><text x="${W-P}" y="12" font-size="10" fill="#5B6963" text-anchor="end">${curve[0][0].slice(0,4)}–${curve[n-1][0].slice(0,4)}</text>`;
+  const key = (c, txt, dash) => `<span style="display:inline-flex;align-items:center;gap:6px"><svg width="18" height="6" aria-hidden="true"><line x1="0" y1="3" x2="18" y2="3" stroke="${c}" stroke-width="2" ${dash ? 'stroke-dasharray="4 3"' : ""}/></svg>${esc(txt)}</span>`;
+  $("rvLegend").innerHTML = key("#00A804", t("t_sys_line")) + key("#8A9893", t("t_put_line"), true) + (hasB ? key("#1F5FBF", t("t_bench_line")) : ""); }
+async function openInfo(){
+  const r = await api("system_info"); if (!r.ok) return;
+  $("inName").textContent = r.name; $("inDesc").textContent = r.description || ""; showRules($("inRules"), r.rules); window._sysCode = r.code;
+  const lt = r.last_test;
+  $("inTest").innerHTML = lt && lt.final ? esc(t("in_last", {put: egp(lt.put_in), start: (lt.start||"").slice(0,4), fin: egp(lt.final), dd: lt.max_drawdown_pct, tr: lt.trades})) : esc(t("in_nolast"));
+  $("inCopy").textContent = t("in_copy"); openM("mInfo"); }
+async function copyCode(){ try { await navigator.clipboard.writeText(window._sysCode || ""); $("inCopy").textContent = t("in_copied"); } catch {} }
+async function testMine(){ const r = await api("test_my_system"); if (!r.ok) return; closeM(); draft = r; reviewHome = true; go("review"); }
 async function useSystem(){
   if (S.settings?.running && S.positions?.length){ $("chSub").textContent = t("change_sub", {n: S.positions.length}); openM("mChange"); return; }
   const r = await api("use_system", true); if (r.ok){ await refresh(); S.settings.limit_egp ? go(S.step==="home"?"home":"golive") : openLimit(false); } }
@@ -426,7 +468,7 @@ function renderHome(){
   const s = S.status, st = S.settings; const state = s.pause ? "paused" : (s.state==="running" ? "running" : s.state?.startsWith("selling") ? "selling" : "stopped");
   const col = {running:["var(--green-bg)","#00582C"], paused:["var(--red-bg)","#8E1D13"], stopped:["var(--soft)","#3D4A45"], selling:["var(--amber-bg)","#6B4A00"]}[state];
   $("hStatus").style.background = col[0]; $("hStatus").style.color = col[1]; $("hStatus").textContent = "● " + t(state);
-  $("hSys").innerHTML = `<b>${esc(st.system?.name||"")}</b> · ${t("gl_limit")} EGP ${egp(st.limit_egp)}`;
+  $("hSys").innerHTML = `<b>${esc(st.system?.name||"")}</b> · ${t("gl_limit")} EGP ${egp(st.limit_egp)} · <a href="#" onclick="openInfo();return false">${t("about_sys")}</a>`;
   $("hPaper").innerHTML = S.profile?.paper ? `${t("practice_on").replace(" · ","")} · <a href="#" onclick="go('connect');return false">${t("go_real")}</a>` : "";
   $("hStop").textContent = st.running ? t("stop_btn") : t("start_btn");
   const cls = {red:"b-red", amber:"b-amber", info:"b-info"};

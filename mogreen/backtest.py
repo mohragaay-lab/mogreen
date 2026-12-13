@@ -37,6 +37,7 @@ class Result:
     trades: list[dict]
     events: list[dict]
     stats: dict = field(default_factory=dict)
+    put_in: pd.Series | None = None
 
 
 def typical(row) -> float:
@@ -52,9 +53,11 @@ def run(
     start=None,
     end=None,
     limit: float | None = None,
+    monthly_add: float = 0.0,
 ) -> Result:
-    """`limit`: the most money the robot may use (default: the starting capital).
-    Pass float("inf") to let profits be reinvested, as in research."""
+    """`limit`: the most money the robot may use (default: the money put in so far).
+    Pass float("inf") to let profits be reinvested, as in research.
+    `monthly_add`: money added on the first trading day of every month after the start."""
     ev = Evaluator(system, data, market)
     cost = (commission_pct + STAMP_PCT) / 100
     sz, od = system["sizing"], system["orders"]
@@ -65,6 +68,9 @@ def run(
         dates = [d for d in dates if d <= pd.Timestamp(end)]
 
     cash = capital
+    put_in = capital  # money added so far
+    units, nav_curve, put_curve = capital, {}, {}  # unit value: return without the effect of adding money
+    last_month = None
     pos: dict[str, Position] = {}
     pending_buys: list[tuple[str, float]] = []  # (symbol, limit price)
     pending_sells: dict[str, str] = {}  # symbol -> reason
@@ -83,6 +89,15 @@ def run(
         return float(df["close"].iloc[i - 1]) if i > 0 else None
 
     for day in dates:
+        # 0) monthly saving: new money arrives on the month's first trading day
+        if monthly_add > 0 and last_month is not None and (day.year, day.month) != last_month:
+            before = cash + sum(p.qty * (price_on(s, day) or p.entry_price) for s, p in pos.items())
+            nav = before / units if units else 1.0
+            units += monthly_add / nav if nav > 0 else 0
+            cash += monthly_add
+            put_in += monthly_add
+        last_month = (day.year, day.month)
+
         # 1) sells first
         for sym, reason in list(pending_sells.items()):
             p = pos.get(sym)
@@ -105,7 +120,7 @@ def run(
 
         # 2) then buys
         held_value = sum(p.qty * (price_on(s, day) or p.entry_price) for s, p in pos.items())
-        budget_total = min(capital if limit is None else limit, cash + held_value)  # limit vs money really there
+        budget_total = min(put_in if limit is None else limit, cash + held_value)  # limit vs money really there
         for sym, limit_px in pending_buys:
             if sym in pos or day not in data[sym].index:
                 continue
@@ -159,9 +174,44 @@ def run(
 
         held_value = sum(p.qty * (price_on(s, day) or p.entry_price) for s, p in pos.items())
         curve[day] = cash + held_value
+        nav_curve[day] = curve[day] / units if units else 1.0
+        put_curve[day] = put_in
 
     equity = pd.Series(curve, dtype=float)
-    return Result(equity, trades, events, stats(equity, trades, capital))
+    res = Result(equity, trades, events, stats(equity, trades, capital))
+    if not equity.empty:
+        nav = pd.Series(nav_curve, dtype=float)
+        years = max((equity.index[-1] - equity.index[0]).days / 365.25, 1 / 365.25)
+        res.stats.update({
+            "put_in": round(put_in, 2),
+            "profit": round(float(equity.iloc[-1]) - put_in, 2),
+            "profit_pct": round((float(equity.iloc[-1]) / put_in - 1) * 100, 2) if put_in else 0.0,
+            # Yearly return and worst drop measured on the unit value, so adding money doesn't flatter them.
+            "cagr_pct": round((float(nav.iloc[-1]) ** (1 / years) - 1) * 100, 2),
+            "max_drawdown_pct": round(float(((nav / nav.cummax()) - 1).min() * 100), 2),
+        })
+        res.put_in = pd.Series(put_curve, dtype=float)
+    return res
+
+
+def buy_and_hold(prices: pd.DataFrame, dates, capital: float, monthly_add: float = 0.0,
+                 commission_pct: float = 0.15) -> pd.Series:
+    """Simply buying the benchmark (e.g. the EGX30 fund) with the same money on the same days."""
+    cost = (commission_pct + STAMP_PCT) / 100
+    close = prices["close"].reindex(pd.DatetimeIndex(dates)).ffill()
+    units, started, last_month, out = 0.0, False, None, {}
+    for day, px in close.items():
+        month = (day.year, day.month)
+        if px == px and px > 0:
+            if not started:
+                units, started = capital * (1 - cost) / px, True
+            elif monthly_add > 0 and month != last_month:
+                units += monthly_add * (1 - cost) / px
+            out[day] = units * px
+        else:
+            out[day] = float("nan")
+        last_month = month
+    return pd.Series(out, dtype=float)
 
 
 def stats(equity: pd.Series, trades: list[dict], capital: float) -> dict:
