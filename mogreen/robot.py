@@ -64,7 +64,14 @@ class State:
             "log": [],
         }
         if self.path.exists():
-            self.d.update(json.loads(self.path.read_text(encoding="utf-8")))
+            saved = json.loads(self.path.read_text(encoding="utf-8"))
+            # Files from older versions may miss newer settings: keep the defaults for those,
+            # so an update never breaks the robot's memory.
+            for k, v in saved.items():
+                if isinstance(self.d.get(k), dict) and isinstance(v, dict) and k in ("settings", "status"):
+                    self.d[k] = {**self.d[k], **v}
+                else:
+                    self.d[k] = v
 
     def save(self) -> None:
         tmp = self.path.with_suffix(".tmp")

@@ -185,6 +185,7 @@ ul.log{list-style:none;margin:0;padding:0;max-height:290px;overflow:auto}ul.log 
     <div class="col" style="gap:4px"><div class="row" style="align-items:center;gap:12px"><span class="pill" id="hStatus"></span><span id="hSys"></span></div><span class="small" id="hPaper"></span></div>
     <div class="row" style="gap:10px"><button class="btn" onclick="openLimit(true)" data-t="add_money"></button><button class="btn2" onclick="go('choose')" data-t="change_sys"></button><button class="btn2" id="hStop" onclick="openStop()"></button></div>
   </div>
+  <div id="hUpdate"></div>
   <div id="hAlerts" class="col" style="gap:8px"></div>
   <div class="row" style="gap:12px"><div class="kpi"><span class="small" data-t="k_using"></span><b id="kUsing">–</b></div><div class="kpi"><span class="small" data-t="k_invested"></span><b id="kInv">–</b></div><div class="kpi"><span class="small" data-t="k_gain"></span><b id="kGain">–</b></div><div class="kpi"><span class="small" data-t="k_cash"></span><b id="kCash">–</b></div></div>
   <div class="row" style="gap:16px;align-items:flex-start">
@@ -252,7 +253,7 @@ sell_all:"Sell everything",sell_all_sub:"The robot sells all its stocks at the n
 change_q:"Change your system?",change_sub:"Your robot holds {n} stocks. What should happen to them?",let_new:"Let the new system manage them",let_new_sub:"The new rules decide when to sell them.",
 sell_first:"Sell them first",sell_first_sub:"The robot sells them, then starts fresh with the new system.",
 new_key:"Paste your new API key",new_key_sub:"Make a new key on younit.io, copy it and paste it here. The robot starts again right away.",save_key:"Save key",
-reconnect:"Reconnect",update_key:"Update key",go_real:"Switch to real money",steps:["Account","Connect","System","Review","Limit","Start"]},
+reconnect:"Reconnect",update_key:"Update key",upd_ready:"New version {v} is ready.",upd_btn:"Install update",upd_busy:"It installs after the market closes (14:45), so your robot is never interrupted.",upd_wait:"It will install by itself after 14:45 today. Keep Mo Green open.",upd_manual:"Download it from the Mo Green website.",upd_installing:"Installing… Mo Green will restart in a moment.",go_real:"Switch to real money",steps:["Account","Connect","System","Review","Limit","Start"]},
 ar:{welcome_title:"أهلاً بك في Mo Green",welcome_sub:"هنجهّز روبوت التداول بتاعك. الموضوع بياخد حوالي 10 دقايق، وهنشرح لك كل خطوة. اختار اللغة:",
 tab_new:"أنا جديد",tab_old:"عندي حساب",title_new:"اعمل حسابك",title_old:"تسجيل الدخول",signup_sub:"الحساب ده لـ Mo Green بس. هتربط حساب السمسرة في الخطوة الجاية.",
 f_name:"الاسم بالكامل",f_mobile:"رقم الموبايل",f_email:"البريد الإلكتروني",f_password:"كلمة السر",pass_hint:"8 حروف على الأقل، وفيها رقم واحد على الأقل.",btn_new:"اعمل الحساب",btn_old:"دخول",
@@ -295,7 +296,7 @@ sell_all:"بيع كل حاجة",sell_all_sub:"الروبوت يبيع كل أس�
 change_q:"تغيّر النظام؟",change_sub:"الروبوت معاه {n} أسهم. تحب إيه يحصل لهم؟",let_new:"خلّي النظام الجديد يديرهم",let_new_sub:"القواعد الجديدة تقرر إمتى تبيعهم.",
 sell_first:"بيعهم الأول",sell_first_sub:"الروبوت يبيعهم، وبعدين يبدأ من جديد بالنظام الجديد.",
 new_key:"الصق مفتاح الـ API الجديد",new_key_sub:"اعمل مفتاح جديد على younit.io، انسخه والصقه هنا. الروبوت هيرجع يشتغل على طول.",save_key:"احفظ المفتاح",
-reconnect:"اتصل تاني",update_key:"حدّث المفتاح",go_real:"حوّل لفلوس حقيقية",steps:["الحساب","الربط","النظام","المراجعة","الحد","التشغيل"]}
+reconnect:"اتصل تاني",update_key:"حدّث المفتاح",upd_ready:"فيه نسخة جديدة {v} جاهزة.",upd_btn:"ثبّت التحديث",upd_busy:"هتتثبت بعد ما البورصة تقفل (2:45)، علشان الروبوت ما يتقطعش.",upd_wait:"هتتثبت لوحدها النهارده بعد 2:45. سيب Mo Green مفتوح.",upd_manual:"حمّلها من موقع Mo Green.",upd_installing:"بنثبّت النسخة الجديدة… Mo Green هيفتح تاني كمان شوية.",go_real:"حوّل لفلوس حقيقية",steps:["الحساب","الربط","النظام","المراجعة","الحد","التشغيل"]}
 };
 let L = "en", S = {}, draft = null, ready = [], readyPick = 0, picks = {st:"Keep", ch:"Keep"}, limitMode = false, chatMsgs = [];
 const $ = id => document.getElementById(id);
@@ -431,7 +432,20 @@ function renderHome(){
   const cls = {red:"b-red", amber:"b-amber", info:"b-info"};
   $("hAlerts").innerHTML = S.alerts.map(a => `<div class="banner ${cls[a.level]||'b-info'}" role="alert"><span class="grow"><b>${esc(a.title)}</b> ${esc(a.text)}</span>${a.action?`<button class="btn" style="min-height:40px;background:var(--ink);color:#fff" onclick="alertAction('${a.action}')">${t(a.action)}</button>`:""}</div>`).join("");
   $("hLog").innerHTML = S.log.map(l => `<li class="${l.kind==='red'?'neg':''}" style="font-weight:400"><i>${esc(l.at.slice(5,16).replace("T"," "))}</i>${esc(l.text)}</li>`).join("");
-  $("hFoot").textContent = t("foot", {t: (s.last_check||"–").slice(11,16)}); }
+  $("hFoot").textContent = t("foot", {t: (s.last_check||"–").slice(11,16)}) + (S.version && S.version !== "dev" ? " · v" + S.version : "");
+  renderUpdate(); }
+function renderUpdate(){
+  const u = S.update || {}; const el = $("hUpdate");
+  if (!u.available) { el.innerHTML = ""; return; }
+  let note = u.installing ? t("upd_installing") : !u.can_install ? t("upd_manual") : u.wanted ? t("upd_wait") : u.busy ? t("upd_busy") : "";
+  const btn = u.can_install && !u.wanted && !u.installing ? `<button class="btn" style="min-height:40px" onclick="doUpdate()">${t("upd_btn")}</button>` : "";
+  el.innerHTML = `<div class="banner b-green" role="status"><span class="grow"><b>${esc(t("upd_ready", {v: u.latest}))}</b> ${esc(note)}</span>${btn}</div>`; }
+async function doUpdate(){
+  S.update = {...S.update, installing: true}; renderUpdate();
+  const r = await api("install_update");
+  if (r.later) S.update = {...S.update, installing: false, wanted: true};
+  else if (!r.ok) { S.update = {...S.update, installing: false}; alert(r.error); }
+  renderUpdate(); }
 async function renderHoldings(){
   const h = await api("holdings_view"); if (!h.ok) return;
   $("kUsing").textContent = `EGP ${egp(h.using)} / ${egp(h.limit)}`; $("kInv").textContent = "EGP " + egp(h.invested);

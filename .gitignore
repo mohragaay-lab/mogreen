@@ -1,9 +1,11 @@
-__pycache__/
 *.pyc
-build/
-dist/
-.env
 *.spec
-cloud/node_modules/
+.env
+__pycache__/
+admin-password.done
+admin-password.txt
+build/
 cloud/.wrangler/
-cloud/public/MoGreen.zip
+cloud/node_modules/
+dist/
+publish-log.txt

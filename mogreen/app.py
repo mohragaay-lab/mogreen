@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import threading
+import time
 import traceback
 from datetime import date
 from pathlib import Path
@@ -20,9 +21,10 @@ from .broker import BrokerError, EFGBroker
 from .data import History, liquid_symbols
 from .messages import to_arabic
 from .robot import Robot, State, now_cairo
+from .updater import Updater
 
 APP_NAME = "Mo Green"
-VERSION = "1.0.0"
+from .version import VERSION
 CLOUD_URL = os.environ.get("MOGREEN_CLOUD", "https://mogreen-api.mogreen.workers.dev")
 TICK_SECONDS = 300  # check every 5 minutes
 KEYRING_SERVICE = "MoGreen"
@@ -79,6 +81,9 @@ class Api:
         self.download = {"running": False, "done": 0, "total": 0, "error": None, "finished_on": None}
         self.draft_system = None
         self.window = None
+        self.quit_app = lambda: None  # set by main.py
+        self.updater = Updater(self.dir, now_cairo)
+        self._reported_at = 0.0
 
     # ------------------------------------------------------------ helpers
     def _save_profile(self) -> None:
@@ -133,6 +138,7 @@ class Api:
                 "alerts": alerts, "alert_keys": list(st["alerts"].keys()),
                 "log": log, "positions": positions, "plan": st["plan"],
                 "download": self.download, "now": now_cairo().isoformat(timespec="minutes"),
+                "update": self.updater.view(),
             }
 
     def set_language(self, lang: str) -> dict:
@@ -400,6 +406,42 @@ class Api:
         except BrokerError:
             return self._err("Couldn't reach your broker.")
 
+    # ------------------------------------------------------------ updates
+    def install_update(self) -> dict:
+        return self.updater.request_install(self.quit_app)
+
+    def check_update(self) -> dict:
+        self.updater.check(force=True)
+        return self._ok(update=self.updater.view())
+
+    # ------------------------------------------------------------ status report for the admin
+    PAUSE_TEXT = {"key": "API key expired or wrong", "unreachable": "Can't reach the broker"}
+
+    def status_report(self) -> dict:
+        """Only the robot's state. No money amounts, stock quantities or keys."""
+        st = self.st.d
+        tid = (self.profile.get("trading_id") or "").strip().lower()
+        mode = None if not tid else "demo" if tid == "demo" else "practice" if self.profile.get("paper") else "real"
+        state = st["status"]["state"]
+        if not st["settings"]["running"] and state == "running":
+            state = "stopped"
+        pause = st["status"].get("pause")
+        if pause and state == "running":
+            state = "paused"
+        return {"version": VERSION, "state": state, "mode": mode,
+                "system": (st["settings"]["system"] or {}).get("name"),
+                "pause": self.PAUSE_TEXT.get(pause, pause),
+                "alerts": [f"{a.get('title', '')} {a.get('text', '')}".strip() for a in st["alerts"].values()][:5],
+                "positions": len(st["positions"]), "last_check": st["status"].get("last_check")}
+
+    def _report(self, every: float = 290) -> None:
+        if not (self.cloud and self.profile.get("token")) or time.time() - self._reported_at < every:
+            return
+        self._reported_at = time.time()
+        body = self.status_report()
+        token = self.profile["token"]
+        threading.Thread(target=lambda: self.cloud.status(token, body), daemon=True).start()
+
     # ------------------------------------------------------------ scheduler
     def _safe_tick(self) -> None:
         with self.lock:
@@ -416,4 +458,8 @@ class Api:
             if needs_prices and self._connect_saved() and not self.download["running"]:
                 self.start_download()
             self._safe_tick()  # sells and checks go on even while prices download
+            self._report()
+            self.updater.check()
+            if self.updater.due():
+                self.updater.install(self.quit_app)
             stop_event.wait(TICK_SECONDS if now.hour >= 10 else 60)

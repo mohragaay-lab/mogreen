@@ -28,13 +28,14 @@ class Cloud:
         self.base = base_url.rstrip("/")
         self.timeout = timeout
 
-    def _post(self, path: str, body: dict, token: str | None = None) -> dict:
+    def _post(self, path: str, body: dict, token: str | None = None, timeout: float | None = None,
+              quiet: bool = False) -> dict:
         req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(), method="POST",
                                      headers={"Content-Type": "application/json", "User-Agent": "MoGreen/1.0"})
         if token:
             req.add_header("Authorization", f"Bearer {token}")
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
                 return json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
             raw = e.read().decode(errors="replace")
@@ -46,7 +47,8 @@ class Cloud:
                 _log(f"{path} HTTP {e.code}: {raw[:300]}")
                 return {"ok": False, "kind": "server", "error": f"The online service had a problem (code {e.code}). Try again later."}
         except (urllib.error.URLError, TimeoutError, OSError) as e:
-            _log(f"{path} network: {e}")
+            if not quiet:
+                _log(f"{path} network: {e}")
             return {"ok": False, "kind": "network", "error": "No internet connection. Try again in a minute."}
 
     def signup(self, name, mobile, email, password):
@@ -61,3 +63,7 @@ class Cloud:
 
     def build(self, token, messages):
         return self._post("/api/build", {"messages": messages}, token)
+
+    def status(self, token, body):
+        """Tell the admin dashboard how the robot is doing (state only, never money or keys)."""
+        return self._post("/api/status", body, token, timeout=15, quiet=True)

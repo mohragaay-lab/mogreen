@@ -98,6 +98,16 @@ def main() -> None:
 
     window.events.closing += on_closing
 
+    def quit_app():
+        # Used by the updater: close cleanly so the new version can replace this file.
+        quit_event.set()
+        try:
+            window.destroy()
+        except Exception:  # noqa: BLE001
+            pass
+
+    api.quit_app = quit_app
+
     def started():
         set_autostart(True)
         tray(window, quit_event, api)

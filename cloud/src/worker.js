@@ -1,7 +1,8 @@
 import { SITE } from "./site.js";
 import { SITE_EN } from "./site_en.js";
+import { ADMIN_PAGE } from "./admin_page.js";
 // Mo Green cloud: accounts and the AI system builder.
-// Nothing about anyone's broker, API key or money ever comes here.
+// Nothing about anyone's broker, API key or money ever comes here: only the robot's state (running/paused, practice/real).
 
 const PROMPT = `You help a beginner in Egypt describe a stock trading system for the Egyptian Exchange (EGX).
 You only turn THEIR idea into rules. Never recommend specific stocks, never promise or predict returns,
@@ -80,15 +81,17 @@ async function signup(env, b) {
   const { hash, salt } = await hashPassword(b.password);
   const r = await env.DB.prepare("INSERT INTO users (email, name, mobile, pass_hash, salt, created_at) VALUES (?,?,?,?,?,?)")
     .bind(email, String(b.name).slice(0, 100), String(b.mobile).slice(0, 20), hash, salt, new Date().toISOString()).run();
+  await event(env, r.meta.last_row_id, email, "signup", "Created an account");
   return json({ ok: true, token: await makeToken(env, r.meta.last_row_id) });
 }
 
 async function login(env, b) {
   const email = String(b.email || "").trim().toLowerCase();
   const u = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
-  if (!u) return err("Email or password is wrong.", 401);
+  if (!u) { await event(env, null, email, "login_fail", "No account with this email"); return err("Email or password is wrong.", 401); }
   const { hash } = await hashPassword(String(b.password || ""), u.salt);
-  if (hash !== u.pass_hash) return err("Email or password is wrong.", 401);
+  if (hash !== u.pass_hash) { await event(env, u.id, email, "login_fail", "Wrong password"); return err("Email or password is wrong.", 401); }
+  await event(env, u.id, email, "login", "Signed in");
   return json({ ok: true, token: await makeToken(env, u.id), name: u.name, mobile: u.mobile });
 }
 
@@ -122,9 +125,127 @@ async function build(env, req, b) {
   }
 }
 
+
+// ------------------------------------------------------------ support log
+async function event(env, userId, email, kind, text) {
+  try {
+    await env.DB.prepare("INSERT INTO events (user_id, email, at, kind, text) VALUES (?,?,?,?,?)")
+      .bind(userId, email || null, new Date().toISOString(), kind, String(text || "").slice(0, 300)).run();
+    await env.DB.prepare("DELETE FROM events WHERE id < (SELECT MAX(id) - 5000 FROM events)").run();
+  } catch { /* the log must never block anyone */ }
+}
+
+// ------------------------------------------------------------ status reports from the program
+// Only the robot's state: no money, no API key, no stock amounts.
+async function status(env, req, b) {
+  const userId = await readToken(env, req);
+  if (!userId) return err("Please sign in again.", 401);
+  const s = (v, n = 80) => (v == null ? null : String(v).slice(0, n));
+  const alerts = Array.isArray(b.alerts) ? b.alerts.slice(0, 5).map((a) => s(a, 160)).join(" | ") : null;
+  const prev = await env.DB.prepare("SELECT state, pause FROM status WHERE user_id = ?").bind(userId).first();
+  await env.DB.prepare(`INSERT INTO status (user_id, updated_at, version, state, mode, system, pause, alerts, positions, last_check)
+    VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET updated_at=excluded.updated_at, version=excluded.version,
+    state=excluded.state, mode=excluded.mode, system=excluded.system, pause=excluded.pause, alerts=excluded.alerts,
+    positions=excluded.positions, last_check=excluded.last_check`)
+    .bind(userId, new Date().toISOString(), s(b.version, 20), s(b.state, 20), s(b.mode, 20), s(b.system),
+      s(b.pause, 160), alerts, Number.isFinite(b.positions) ? b.positions : null, s(b.last_check, 30)).run();
+  if (!prev || prev.state !== b.state || prev.pause !== (b.pause || null)) {
+    await event(env, userId, null, "robot", `Robot ${b.state || "?"}${b.pause ? ": " + s(b.pause, 160) : ""} (${b.mode || "?"}, v${b.version || "?"})`);
+  }
+  return json({ ok: true });
+}
+
+// ------------------------------------------------------------ admin
+async function isAdmin(env, req) {
+  const given = req.headers.get("X-Admin-Password") || "";
+  if (!env.ADMIN_PASSWORD || !given) return false;
+  // Compare hashes so the check takes the same time whatever was typed.
+  const a = hex(await crypto.subtle.digest("SHA-256", enc.encode(given)));
+  const b = hex(await crypto.subtle.digest("SHA-256", enc.encode(env.ADMIN_PASSWORD)));
+  return a === b;
+}
+
+const ADMIN_USERS_SQL = `SELECT u.id, u.name, u.email, u.mobile, u.created_at,
+  s.updated_at, s.version, s.state, s.mode, s.system, s.pause, s.alerts, s.positions, s.last_check,
+  (SELECT MAX(at) FROM events e WHERE e.user_id = u.id AND e.kind = 'login') AS last_login,
+  (SELECT COUNT(*) FROM events e WHERE e.user_id = u.id AND e.kind = 'login_fail' AND e.at > datetime('now','-1 day')) AS fails_24h
+  FROM users u LEFT JOIN status s ON s.user_id = u.id`;
+
+async function adminUsers(env) {
+  const r = await env.DB.prepare(ADMIN_USERS_SQL + " ORDER BY u.id DESC").all();
+  const unknown = await env.DB.prepare(`SELECT email, MAX(at) AS at, COUNT(*) AS n FROM events
+    WHERE kind = 'login_fail' AND user_id IS NULL AND at > datetime('now','-7 day') GROUP BY email ORDER BY at DESC LIMIT 20`).all();
+  return json({ ok: true, now: new Date().toISOString(), users: r.results || [], unknown_logins: unknown.results || [],
+    ai: Boolean(env.ANTHROPIC_API_KEY) });
+}
+
+async function adminUserDetail(env, id) {
+  const user = await env.DB.prepare(ADMIN_USERS_SQL + " WHERE u.id = ?").bind(id).first();
+  if (!user) return null;
+  const ev = await env.DB.prepare("SELECT at, kind, text FROM events WHERE user_id = ? OR (user_id IS NULL AND email = ?) ORDER BY id DESC LIMIT 40")
+    .bind(id, user.email).all();
+  const day = new Date().toISOString().slice(0, 10);
+  const builds = await env.DB.prepare("SELECT count FROM builds WHERE user_id = ? AND day = ?").bind(id, day).first();
+  return { ...user, builds_today: builds ? builds.count : 0, events: ev.results || [] };
+}
+
+async function adminReset(env, id) {
+  const u = await env.DB.prepare("SELECT id, email FROM users WHERE id = ?").bind(id).first();
+  if (!u) return err("User not found.", 404);
+  const digits = [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x % 10).join("");
+  const temp = `green${digits}`;
+  const { hash, salt } = await hashPassword(temp);
+  await env.DB.prepare("UPDATE users SET pass_hash = ?, salt = ? WHERE id = ?").bind(hash, salt, id).run();
+  await event(env, id, u.email, "reset", "Password reset by admin");
+  return json({ ok: true, temp_password: temp });
+}
+
+const SUPPORT_PROMPT = `You help the admin of Mo Green, a Windows program that auto-trades Egyptian stocks through the user's broker API (EFG Hermes One via younit.io).
+You get one user's record from the admin database and the admin's question. Explain in short, plain English what is most likely wrong and the exact next step.
+Facts: passwords are stored hashed, nobody can see them; the fix for a forgotten password is the "Reset password" button, which gives a temporary password to read to the user.
+"login_fail: No account with this email" means they typed a different email or signed up while offline (then the account only exists on their PC: ask them to sign up again).
+Broker API keys expire every 7 days and live only on the user's PC: "key" pauses mean the user must make a new key on younit.io and paste it in Mo Green.
+"Can't reach your broker" means internet or broker problems; the robot pauses buying and retries. Status older than 15 minutes during market hours (Sun-Thu 10:00-14:30 Cairo) usually means their PC is off, asleep, or Mo Green was quit.
+Real trading needs Windows with TPM 2.0. The robot plans at 10:15 and trades 10:30-14:15 Cairo time.
+Never invent facts not in the record. If the record doesn't show the cause, say what to ask the user. Max 120 words.`;
+
+async function adminAsk(env, id, question) {
+  if (!env.ANTHROPIC_API_KEY) return err("Add the Claude API key first (run Setup Cloud and paste it).", 503);
+  const u = await adminUserDetail(env, id);
+  if (!u) return err("User not found.", 404);
+  const { mobile, ...record } = u;
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: env.MODEL, max_tokens: 600, system: SUPPORT_PROMPT, messages: [{ role: "user",
+      content: `Now (UTC): ${new Date().toISOString()}\nUser record:\n${JSON.stringify(record, null, 1)}\n\nAdmin's question: ${String(question || "What's wrong?").slice(0, 1000)}` }] }),
+  });
+  if (!r.ok) return err("The AI is busy. Try again in a minute.", 502);
+  const data = await r.json();
+  return json({ ok: true, answer: (data.content || []).filter((c) => c.type === "text").map((c) => c.text).join("") });
+}
+
+async function admin(env, req, path, b) {
+  if (!(await isAdmin(env, req))) {
+    return err(env.ADMIN_PASSWORD ? "Wrong admin password." : "The admin password isn't set up yet.", 401);
+  }
+  if (path === "/api/admin/users") return adminUsers(env);
+  if (path === "/api/admin/user") {
+    const u = await adminUserDetail(env, Number(b.id));
+    return u ? json({ ok: true, user: u }) : err("User not found.", 404);
+  }
+  if (path === "/api/admin/reset") return adminReset(env, Number(b.id));
+  if (path === "/api/admin/ask") return adminAsk(env, Number(b.id), b.question);
+  return err("Not found.", 404);
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (req.method !== "POST" && (url.pathname === "/admin" || url.pathname === "/admin/")) {
+      return new Response(ADMIN_PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", "X-Robots-Tag": "noindex",
+        "Cache-Control": "no-store" } });
+    }
     if (req.method !== "POST") {
       const exe = env.GITHUB_REPO && !env.GITHUB_REPO.startsWith("YOUR-");
       const dl = exe ? `https://github.com/${env.GITHUB_REPO}/releases/latest/download/MoGreen.exe` : "/MoGreen.zip";
@@ -136,6 +257,8 @@ export default {
     if (url.pathname === "/api/signup") return signup(env, body);
     if (url.pathname === "/api/login") return login(env, body);
     if (url.pathname === "/api/build") return build(env, req, body);
+    if (url.pathname === "/api/status") return status(env, req, body);
+    if (url.pathname.startsWith("/api/admin/")) return admin(env, req, url.pathname, body);
     return err("Not found.", 404);
   },
 };

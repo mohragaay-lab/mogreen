@@ -1,0 +1,67 @@
+import json
+from datetime import datetime
+
+from mogreen import updater as U
+from mogreen.app import Api
+from mogreen.robot import State
+
+
+def test_versions():
+    assert U.newer("1.0.12", "1.0.9")
+    assert not U.newer("1.0.9", "1.0.9")
+    assert not U.newer("1.0.12", "dev")  # running from source: never offer updates
+    assert U.parse("v1.0.3") == (1, 0, 3)
+
+
+def test_market_hours_block_installs():
+    assert U.market_busy(datetime(2026, 12, 13, 11, 0))      # Sunday 11:00
+    assert not U.market_busy(datetime(2026, 12, 13, 15, 0))  # Sunday 15:00
+    assert not U.market_busy(datetime(2026, 12, 11, 11, 0))  # Friday
+
+
+def test_install_waits_for_market_close(monkeypatch):
+    rel = {"tag_name": "v1.0.50", "assets": [{"name": "MoGreen.exe", "browser_download_url": "u", "size": 1}]}
+    up = U.Updater("/tmp", clock=lambda: datetime(2026, 12, 13, 11, 0), fetch=lambda url, timeout=15: json.dumps(rel).encode())
+    monkeypatch.setattr(U, "VERSION", "1.0.10")
+    monkeypatch.setattr(U, "is_exe", lambda: True)
+    up.check(force=True)
+    v = up.view()
+    assert v["available"] and v["latest"] == "1.0.50" and v["busy"]
+    quit_called = []
+    r = up.request_install(lambda: quit_called.append(1))
+    assert r == {"ok": True, "later": True} and up.wanted and not quit_called
+    assert not up.due()  # still market hours
+    up.clock = lambda: datetime(2026, 12, 13, 15, 0)
+    assert up.due()
+
+
+def test_source_install_points_to_website(monkeypatch):
+    rel = {"tag_name": "v1.0.50", "assets": []}
+    up = U.Updater("/tmp", clock=lambda: datetime(2026, 12, 13, 16, 0), fetch=lambda url, timeout=15: json.dumps(rel).encode())
+    monkeypatch.setattr(U, "VERSION", "1.0.10")
+    up.check(force=True)
+    assert "website" in up.request_install(lambda: None)["error"]
+
+
+def test_old_memory_file_still_loads(tmp_path):
+    # A state file from an older version, missing newer settings and status fields.
+    old = {"settings": {"limit_egp": 5000, "system": None, "running": True},
+           "status": {"state": "running"}, "positions": {"COMI": {"qty": 10, "entry_price": 80, "entry_date": "2026-12-01"}},
+           "orders": {}, "log": [], "alerts": {}}
+    (tmp_path / "state.json").write_text(json.dumps(old))
+    st = State(tmp_path / "state.json")
+    assert st["settings"]["limit_egp"] == 5000 and st["settings"]["commission_pct"] == 0.15
+    assert st["status"]["pause"] is None and st["status"]["fails"] == 0
+    assert st["positions"]["COMI"]["qty"] == 10
+
+
+def test_status_report_has_no_money(tmp_path):
+    api = Api(folder=tmp_path)
+    api.profile.update(trading_id="1234", paper=True)
+    api.st["settings"]["limit_egp"] = 99999
+    api.st["settings"]["system"] = {"name": "Trend Follower"}
+    api.st["positions"] = {"COMI": {"qty": 10, "entry_price": 80.0, "entry_date": "x"}}
+    r = api.status_report()
+    assert r["mode"] == "practice" and r["system"] == "Trend Follower" and r["positions"] == 1
+    flat = json.dumps(r)
+    assert "99999" not in flat and "80.0" not in flat and "1234" not in flat
