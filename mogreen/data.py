@@ -48,7 +48,13 @@ class History:
         p = self._path(symbol)
         if not p.exists():
             return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
-        df = pd.read_csv(p, index_col=0, parse_dates=True)
+        try:
+            df = pd.read_csv(p, index_col=0, parse_dates=True)
+        except (pd.errors.EmptyDataError, pd.errors.ParserError, ValueError, OSError):
+            # A broken or empty file (e.g. a symbol the broker doesn't know): treat as no data.
+            return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+        if not {"close", "volume"}.issubset(df.columns):
+            return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
         return df
 
     def _fetch(self, symbol: str, date_from: str, date_to: str) -> pd.DataFrame:
@@ -75,7 +81,8 @@ class History:
             self.sleep(PACE_SECONDS)
             df = pd.concat([old, new]) if not old.empty else new
             df = df[~df.index.duplicated(keep="last")].sort_index()
-            df.to_csv(self._path(symbol))
+            if not df.empty:  # never leave an empty file behind
+                df.to_csv(self._path(symbol))
         else:
             df = old
         return df

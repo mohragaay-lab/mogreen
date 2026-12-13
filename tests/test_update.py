@@ -103,3 +103,12 @@ def test_intraday_recorder(tmp_path):
     assert intraday.record_day(C(), ["COMI"], tmp_path, date(2026, 12, 13)) == 1
     assert not intraday.due(datetime(2026, 12, 13, 15, 0), tmp_path)
     assert intraday.days_recorded(tmp_path) == 1
+
+
+def test_empty_price_file_is_ignored(tmp_path):
+    from mogreen.data import History
+    h = History(tmp_path)
+    (tmp_path / "EGX30.csv").write_text("")
+    (tmp_path / "BAD.csv").write_text("date\n2026-01-01\n")
+    assert h.load("EGX30").empty and h.load("BAD").empty
+    assert h.load_all(["EGX30", "BAD"]) == {}
