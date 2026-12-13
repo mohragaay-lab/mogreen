@@ -112,3 +112,18 @@ def test_empty_price_file_is_ignored(tmp_path):
     (tmp_path / "BAD.csv").write_text("date\n2026-01-01\n")
     assert h.load("EGX30").empty and h.load("BAD").empty
     assert h.load_all(["EGX30", "BAD"]) == {}
+
+
+def test_hidden_robot_errors_are_shown(tmp_path):
+    api = Api(folder=tmp_path)
+    api._connect_saved = lambda: True
+    def boom():
+        raise TypeError("bad thing")
+    api.robot.tick = boom
+    api._safe_tick()
+    assert "crash" in api.st["alerts"] and "TypeError" in api.st["alerts"]["crash"]["text"]
+    assert api.st["log"][0]["text"].startswith("Problem: TypeError: bad thing")
+    assert (tmp_path / "errors.log").read_text().count("bad thing") >= 1
+    api.robot.tick = lambda: None
+    api._safe_tick()
+    assert "crash" not in api.st["alerts"]

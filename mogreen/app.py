@@ -525,8 +525,31 @@ class Api:
             try:
                 if self._connect_saved():
                     self.robot.tick()
-            except Exception:  # noqa: BLE001  the robot must keep running
-                traceback.print_exc()
+                    if "crash" in self.st["alerts"]:
+                        self.robot.clear("crash")
+                        self.st.save()
+            except Exception as exc:  # noqa: BLE001  the robot must keep running, but never silently
+                self._record_crash(exc)
+
+    def _record_crash(self, exc: Exception) -> None:
+        tb = traceback.format_exc()
+        try:
+            with open(self.dir / "errors.log", "a", encoding="utf-8") as f:
+                f.write(f"--- {now_cairo().isoformat(timespec='seconds')} v{VERSION}\n{tb}\n")
+        except OSError:
+            pass
+        where = tb.strip().splitlines()
+        loc = next((ln.strip() for ln in reversed(where) if ln.strip().startswith("File ")), "")
+        short = f"{type(exc).__name__}: {str(exc)[:160]}"
+        try:
+            self.robot.alert("crash", "red", "Something went wrong in the robot.",
+                             f"{short}. It will try again at the next check. Send this to Mo.")
+            if self.st.d.get("_last_crash") != short:
+                self.robot.log(f"Problem: {short} ({loc[-120:]})", "red")
+                self.st.d["_last_crash"] = short
+            self.st.save()
+        except Exception:  # noqa: BLE001
+            pass
 
     def _maybe_record_intraday(self, now) -> None:
         """After the close, save today's minute candles (see intraday.py). Runs in the background."""
