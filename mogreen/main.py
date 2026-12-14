@@ -46,6 +46,55 @@ def set_autostart(enabled: bool = True) -> None:
     winreg.CloseKey(key)
 
 
+INSTANCE_PORT = 47815  # only one Mo Green at a time: a second copy shows the first one's window instead
+
+
+def claim_single_instance():
+    """Return a listening socket if this is the only Mo Green running, or None if another copy is.
+
+    Two copies would show a blank window and, worse, run two robots on one account. So a second
+    copy just asks the first to show its window, then closes.
+    """
+    import socket
+
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", INSTANCE_PORT))
+        s.listen(4)
+        return s
+    except OSError:
+        s.close()
+        try:
+            with socket.create_connection(("127.0.0.1", INSTANCE_PORT), timeout=3) as c:
+                c.sendall(b"show")
+        except OSError:
+            pass
+        return None
+
+
+def bring_to_front(window) -> None:
+    for step in (window.show, window.restore):
+        try:
+            step()
+        except Exception:  # noqa: BLE001  older webview versions lack restore()
+            pass
+
+
+def listen_for_show(sock, window) -> None:
+    def loop():
+        while True:
+            try:
+                conn, _ = sock.accept()
+                with conn:
+                    conn.settimeout(3)
+                    if conn.recv(16).startswith(b"show"):
+                        bring_to_front(window)
+            except OSError:
+                return
+
+    threading.Thread(target=loop, daemon=True).start()
+
+
 def tray(window, quit_event: threading.Event, api: Api):
     try:
         import pystray
@@ -55,7 +104,7 @@ def tray(window, quit_event: threading.Event, api: Api):
     img = Image.open(resource("ui/icon.png"))
 
     def show(icon=None, item=None):
-        window.show()
+        bring_to_front(window)
 
     def quit_app(icon, item):
         running = api.st["settings"]["running"]
@@ -79,6 +128,10 @@ def tray(window, quit_event: threading.Event, api: Api):
 
 def main() -> None:
     import webview
+
+    instance = claim_single_instance()
+    if instance is None:
+        return  # Mo Green is already running: its window has been brought to the front
 
     # Until the cloud service is set up (SETUP.md step 3), accounts stay on this PC only.
     cloud = None if "YOUR-ACCOUNT" in CLOUD_URL else Cloud(CLOUD_URL)
@@ -110,7 +163,17 @@ def main() -> None:
 
     def started():
         set_autostart(True)
-        tray(window, quit_event, api)
+        listen_for_show(instance, window)
+        icon = tray(window, quit_event, api)
+        if start_hidden and icon is not None:  # started with Windows: say where it is
+            def hello():
+                try:
+                    ar = api.profile.get("lang") == "ar"
+                    icon.notify("Mo Green شغّال. دوس على الأيقونة الخضرا علشان تفتحه." if ar else
+                                "Mo Green is running. Click the green icon to open it.", APP_NAME)
+                except Exception:  # noqa: BLE001
+                    pass
+            threading.Timer(4, hello).start()
         threading.Thread(target=api.scheduler, args=(quit_event,), daemon=True).start()
 
     webview.start(started, debug="--debug" in sys.argv)
