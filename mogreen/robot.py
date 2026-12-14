@@ -223,7 +223,7 @@ class Robot:
             if exc.kind == "device":
                 self.alert("device", "red", "Windows needs to confirm this PC for trading.",
                            f"EFG registers your PC's security chip before the first real order. If Windows shows a "
-                           f"security prompt, click Yes. Details: {str(exc)[:160]}")
+                           f"security prompt, click Yes. Details: {str(exc)[:160]}", "health")
             s["fails"] += 1
             if s["fails"] >= 2 and s["pause"] != "unreachable":
                 s["pause"] = "unreachable"
@@ -502,8 +502,19 @@ class Robot:
                 hold = self.b.holdings()
             real = hold.get(sym)
             qty = min(p["qty"], real.sellable if real else 0)
-            if qty <= 0:
-                continue  # shares not settled yet, or suspended: try next check
+            if qty <= 0:  # shares not settled yet, frozen or suspended: say why once, try next check
+                if real and not real.suspended and not x.get("wait_logged"):
+                    if real.unsettled:
+                        self.log(f"Can't sell {sym} yet: {real.unsettled} shares aren't settled (T+1/T+2). "
+                                 "Tries again at the next check.", "amber")
+                    elif real.frozen:
+                        self.log(f"Can't sell {sym} yet: {real.frozen} shares are frozen by the broker. "
+                                 "Tries again at the next check.", "amber")
+                    else:
+                        self.log(f"Can't sell {sym} yet: the broker hasn't released the shares. "
+                                 "Tries again at the next check.", "amber")
+                    x["wait_logged"] = True
+                continue
             q = self.b.quote(sym)
             if q.min_price and q.last <= q.min_price:
                 self.alert(f"stuck-{sym}", "red", f"Trying to sell {sym}: not done yet.",

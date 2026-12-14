@@ -463,6 +463,28 @@ class Api:
         except BrokerError:
             return self._err("Couldn't reach your broker.")
 
+    # ------------------------------------------------------------ check everything
+    def health_check(self) -> dict:
+        """Every reason the robot could fail to trade, checked now. Reads only; never places an order."""
+        from . import health
+
+        if not self.lock.acquire(timeout=45):  # the robot is busy placing orders (they're paced 16 s apart)
+            return self._err("The robot is busy placing orders. Try again in a minute.")
+        try:
+            rows = health.run(self, net=getattr(self, "net", None))
+        except Exception as exc:  # noqa: BLE001  a check must never break the program
+            self._record_crash(exc)
+            return self._err(f"The check itself hit a problem: {type(exc).__name__}: {str(exc)[:160]}")
+        finally:
+            self.lock.release()
+        lang = "ar" if self.profile.get("lang") == "ar" else "en"
+        s = health.summary(rows)
+        out = [{"area": r["area"], "level": r["level"], "title": r["title"][lang], "text": r["text"][lang]}
+               for r in rows]
+        report = "\n".join(f"[{r['level'].upper()}] {r['title']['en']}. {r['text']['en']}".rstrip(". ") for r in rows)
+        report = f"Mo Green {VERSION} check, {now_cairo():%Y-%m-%d %H:%M}\n{s['en']}\n\n{report}"
+        return self._ok(rows=out, summary={"level": s["level"], "text": s[lang]}, report=report)
+
     # ------------------------------------------------------------ updates
     def install_update(self) -> dict:
         return self.updater.request_install(self.quit_app)

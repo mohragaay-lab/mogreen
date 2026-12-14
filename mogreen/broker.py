@@ -27,6 +27,8 @@ class Holding:
     avg_price: float
     last: float
     suspended: bool = False
+    unsettled: int = 0  # bought recently, not settled yet (T+1 / T+2): can't be sold until then
+    frozen: int = 0  # blocked by the broker or the exchange
 
 
 @dataclass
@@ -62,6 +64,10 @@ class Broker:
     def buy_limit(self, symbol: str, qty: int, price: float) -> int: ...
     def sell_limit(self, symbol: str, qty: int, price: float) -> int: ...
     def cancel(self, order_id: int) -> None: ...
+
+    def device_status(self) -> dict | None:
+        """This PC's chip and registration for real orders. None when the broker doesn't need one."""
+        return None
 
 
 def _status(text: str | None, qty: int, filled: int) -> str:
@@ -138,8 +144,15 @@ class EFGBroker(Broker):
                 continue
             out[p.symbol] = Holding(p.symbol, int(p.quantity), int(p.qty_valid_for_sale or 0),
                                     float(p.average_price or 0), float(p.market_price or 0),
-                                    bool(getattr(p, "is_suspended", False)))
+                                    bool(getattr(p, "is_suspended", False)),
+                                    int(getattr(p, "unsettled_qty", 0) or 0), int(getattr(p, "frozen_qty", 0) or 0))
         return out
+
+    def device_status(self) -> dict | None:
+        """This PC's chip and registration with the broker (read only; no prompt, no order)."""
+        if self.paper:
+            return None
+        return dict(self._call(self.c.device_status))
 
     def quote(self, symbol: str) -> Quote:
         q = self._call(self.c.live_price, symbol)
