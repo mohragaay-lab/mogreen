@@ -88,10 +88,10 @@ if (-not $tpm) {
         $script:problems.Add("The chip is TPM $spec, but trading needs TPM 2.0.")
     } else { Ok 'TPM 2.0' }
 
-    if ($vendor -eq 'INTC') {
-        Warn 'Intel firmware chip (INTC): younit refused this type before with "chip not trusted".'
-        $script:notes.Add('Intel firmware chip (INTC). Even if every test here passes, younit refused this chip type before ("chip not trusted"): that is a rule on younit''s side. Ask support@younit.io whether they accept Intel PTT chips.')
-    }
+    if (@('INTC','AMD','MSFT','QCOM') -contains $vendor) {
+        Bad 'This is a firmware chip (built into the processor). younit does not accept firmware chips.'
+        $script:problems.Add('younit refuses firmware chips (Intel, AMD, Microsoft Pluton, Qualcomm): "the chip''s EK certificate is not stored on the chip (firmware TPMs are not supported)". Use a PC with a separate chip (maker IFX, NTC or STM), common in business laptops.')
+    } else { Ok 'Separate security chip (not a firmware chip)' }
     if ($vendor -eq 'IFX' -and $fw -match '^(\d+)\.(\d+)') {
         $major = [int]$Matches[1]; $minor = [int]$Matches[2]
         if ($major -lt 7 -and ($major -lt 5 -or ($major -eq 5 -and $minor -lt 62))) {
