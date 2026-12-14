@@ -1,6 +1,7 @@
 import { SITE } from "./site.js";
 import { SITE_EN } from "./site_en.js";
 import { ADMIN_PAGE } from "./admin_page.js";
+import { tgCron, tgInfo, tgLink, tgOnStatus, tgTest, tgUnlink, tgWebhook } from "./telegram.js";
 // Mo Green cloud: accounts and the AI system builder.
 // The robot reports its state, its money limit, invested value and trades. API keys never come here.
 
@@ -159,13 +160,19 @@ async function status(env, req, b) {
       .bind(userId, new Date().toISOString(), mode, num(m.limit), num(m.invested), num(m.gain), num(m.cash)).run();
   }
   const trades = Array.isArray(b.trades) ? b.trades.slice(0, 200) : [];
+  const newTrades = [];
   if (trades.length) {
     const ins = env.DB.prepare(`INSERT OR IGNORE INTO trades (user_id, uid, at, mode, symbol, side, qty, price, value) VALUES (?,?,?,?,?,?,?,?,?)`);
-    const rows = trades.filter((t) => t && t.uid && (t.side === "buy" || t.side === "sell") && num(t.qty) > 0 && num(t.price) > 0)
-      .map((t) => ins.bind(userId, s(t.uid, 40), s(t.at, 30), mode, s(t.symbol, 20), t.side, Math.round(t.qty), t.price,
+    const good = trades.filter((t) => t && t.uid && (t.side === "buy" || t.side === "sell") && num(t.qty) > 0 && num(t.price) > 0);
+    const rows = good.map((t) => ins.bind(userId, s(t.uid, 40), s(t.at, 30), mode, s(t.symbol, 20), t.side, Math.round(t.qty), t.price,
         Math.round(t.qty * t.price * 100) / 100));
-    if (rows.length) await env.DB.batch(rows);
+    if (rows.length) {
+      const res = await env.DB.batch(rows);
+      res.forEach((r, i) => { if (r && r.meta && r.meta.changes) newTrades.push({ symbol: s(good[i].symbol, 20), side: good[i].side,
+        qty: Math.round(good[i].qty), price: good[i].price }); });
+    }
   }
+  try { await tgOnStatus(env, userId, b, prev, newTrades); } catch { /* messages must never block the report */ }
   if (!prev || prev.state !== b.state || prev.pause !== (b.pause || null)) {
     await event(env, userId, null, "robot", `Robot ${b.state || "?"}${b.pause ? ": " + s(b.pause, 160) : ""} (${b.mode || "?"}, v${b.version || "?"})`);
   }
@@ -283,13 +290,27 @@ export default {
       const en = url.pathname === "/en" || url.pathname === "/en/";
       return new Response((en ? SITE_EN : SITE)(dl), { headers: { "Content-Type": "text/html; charset=utf-8" } });
     }
+    if (url.pathname === "/tg/hook") return tgWebhook(env, req);
     let body = {};
     try { body = await req.json(); } catch { return err("Bad request."); }
     if (url.pathname === "/api/signup") return signup(env, body);
     if (url.pathname === "/api/login") return login(env, body);
     if (url.pathname === "/api/build") return build(env, req, body);
     if (url.pathname === "/api/status") return status(env, req, body);
+    if (url.pathname.startsWith("/api/telegram/")) {
+      const userId = await readToken(env, req);
+      if (!userId) return err("Please sign in again.", 401);
+      const what = url.pathname.slice("/api/telegram/".length);
+      if (what === "link") return tgLink(env, userId);
+      if (what === "info") return tgInfo(env, userId);
+      if (what === "unlink") return tgUnlink(env, userId);
+      if (what === "test") return tgTest(env, userId);
+      return err("Not found.", 404);
+    }
     if (url.pathname.startsWith("/api/admin/")) return admin(env, req, url.pathname, body);
     return err("Not found.", 404);
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(tgCron(env, new Date(event.scheduledTime)));
   },
 };

@@ -5,7 +5,7 @@ compatibility_date = "2025-06-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "mogreen"
-database_id = "PASTE-THE-ID-FROM-STEP-3"
+database_id = "26ab827b-e732-4ad1-a7aa-48b340bbcbec"
 
 [vars]
 MODEL = "claude-sonnet-5-5"
@@ -14,3 +14,6 @@ GITHUB_REPO = "mohragaay-lab/mogreen"
 
 [assets]
 directory = "./public"
+
+[triggers]
+crons = ["*/5 * * * *"]

@@ -424,11 +424,13 @@ class Api:
         self.profile["went_live"] = True
         self._save_profile()
         threading.Thread(target=self._safe_tick, daemon=True).start()
+        self._report(every=0)
         return self._ok()
 
     def stop(self, sell_everything: bool) -> dict:
         with self.lock:
             self.robot.stop(bool(sell_everything))
+        self._report(every=0)
         return self._ok()
 
     def resume(self) -> dict:
@@ -458,10 +460,38 @@ class Api:
             cash = self.broker.cash()
             limit = self.st["settings"]["limit_egp"]
             using = min(limit, invested + cash)
-            self._last_holdings = (time.time(), {"invested": invested, "gain": pnl, "cash": cash})
+            self._last_holdings = (time.time(), {"invested": invested, "gain": pnl, "cash": cash, "rows": rows})
             return self._ok(rows=rows, invested=invested, open_gain=pnl, cash=cash, limit=limit, using=using)
         except BrokerError:
             return self._err("Couldn't reach your broker.")
+
+    # ------------------------------------------------------------ telegram alerts
+    def _tg(self, what: str) -> dict:
+        if not self.cloud:
+            return self._err("Telegram alerts need the internet.")
+        if not self.profile.get("token"):
+            return self._err("Sign in to your Mo Green account first (Mo Green's online account, made when you signed up).")
+        r = self.cloud.telegram(self.profile["token"], what)
+        return r if isinstance(r, dict) else self._err("No answer from Mo Green's server.")
+
+    def telegram_info(self) -> dict:
+        return self._tg("info")
+
+    def telegram_connect(self) -> dict:
+        """Open Telegram on the Mo Green bot with a one-time code that links this account."""
+        r = self._tg("link")
+        if r.get("ok") and r.get("url"):
+            import webbrowser
+
+            webbrowser.open(r["url"])
+            self._report(every=0)  # send the robot's state now, so the first messages are up to date
+        return r
+
+    def telegram_test(self) -> dict:
+        return self._tg("test")
+
+    def telegram_disconnect(self) -> dict:
+        return self._tg("unlink")
 
     # ------------------------------------------------------------ check everything
     def health_check(self) -> dict:
@@ -512,7 +542,23 @@ class Api:
                 "pause": self.PAUSE_TEXT.get(pause, pause),
                 "alerts": [f"{a.get('title', '')} {a.get('text', '')}".strip() for a in st["alerts"].values()][:5],
                 "positions": len(st["positions"]), "last_check": st["status"].get("last_check"),
-                "money": self._money(), "trades": list(st.get("trades_out", []))[:200]}
+                "money": self._money(), "trades": list(st.get("trades_out", []))[:200],
+                "lang": "ar" if self.profile.get("lang") == "ar" else "en",
+                "alerts_full": self._alerts_full(), "holdings": self._holdings_brief()}
+
+    def _alerts_full(self) -> list[dict]:
+        """Alerts with their level, in the user's language, for Telegram messages."""
+        tr = to_arabic if self.profile.get("lang") == "ar" else (lambda x: x)
+        return [{"key": k, "level": a.get("level"), "title": tr(a.get("title", "")), "text": tr(a.get("text", ""))}
+                for k, a in list(self.st.d["alerts"].items())[:10]]
+
+    def _holdings_brief(self) -> list[dict]:
+        """The robot's stocks (and their last price, if the home screen fetched it lately), for the daily report."""
+        last = {}
+        if self._last_holdings and time.time() - self._last_holdings[0] < 1800:
+            last = {r["symbol"]: r["price"] for r in self._last_holdings[1].get("rows", [])}
+        return [{"symbol": sym, "qty": p["qty"], "entry": round(p["entry_price"], 3),
+                 "last": round(last[sym], 3) if sym in last else None} for sym, p in self.st.d["positions"].items()]
 
     def _money(self) -> dict:
         """The robot's money, for the admin's totals: its limit and what it has invested."""

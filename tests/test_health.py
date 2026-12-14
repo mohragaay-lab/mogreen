@@ -157,3 +157,39 @@ def test_robot_explains_unsettled_wait(api):
     from mogreen.messages import to_arabic
     assert to_arabic(msgs[0]) != msgs[0]
     assert not api.fake.sent
+
+
+class FakeCloud:
+    def __init__(self):
+        self.calls, self.linked, self.reports = [], False, []
+
+    def telegram(self, token, what):
+        self.calls.append(what)
+        if what == "link":
+            return {"ok": True, "url": "https://t.me/MoGreenAlertsBot?start=abc"}
+        if what == "info":
+            return {"ok": True, "linked": self.linked}
+        return {"ok": True}
+
+    def status(self, token, body):
+        self.reports.append(body)
+        return {"ok": True}
+
+
+def test_telegram_report_and_connect(api, monkeypatch):
+    import webbrowser
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", lambda u: opened.append(u))
+    api.cloud = FakeCloud()
+    api.profile["token"] = "t"
+    Robot(api.st, api.fake).alert("device", "red", "Windows needs to confirm this PC for trading.", "x")
+    api.st["positions"] = {"EAST": {"qty": 30, "entry_price": 30.0, "entry_date": "2026-12-14"}}
+    body = api.status_report()
+    assert body["alerts_full"][0] == {"key": "device", "level": "red", "title": "Windows needs to confirm this PC for trading.",
+                                      "text": "x"}
+    assert body["holdings"] == [{"symbol": "EAST", "qty": 30, "entry": 30.0, "last": None}]
+    assert body["lang"] == "en" and "api_key" not in json.dumps(body).lower()
+    r = api.telegram_connect()
+    assert r["ok"] and opened == ["https://t.me/MoGreenAlertsBot?start=abc"]
+    api.profile.pop("token")
+    assert not api.telegram_info()["ok"]  # needs the online account

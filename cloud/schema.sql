@@ -57,3 +57,20 @@ CREATE TABLE IF NOT EXISTS trades (
   UNIQUE (user_id, uid)
 );
 CREATE INDEX IF NOT EXISTS trades_at ON trades (at);
+CREATE TABLE IF NOT EXISTS telegram (
+  user_id INTEGER PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  linked_at TEXT NOT NULL,
+  lang TEXT,
+  alert_keys TEXT,
+  offline_since TEXT,
+  daily_day TEXT,
+  detail TEXT,
+  running INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS telegram_chat ON telegram (chat_id);
+CREATE TABLE IF NOT EXISTS tg_codes (
+  code TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
