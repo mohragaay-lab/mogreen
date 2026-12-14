@@ -45,6 +45,19 @@ def market_busy(now: datetime) -> bool:
     return dtime(9, 45) <= now.time() <= dtime(14, 45)
 
 
+def clean_env() -> dict:
+    """Environment for starting the new Mo Green.
+
+    The packaged program sets variables that point to its own temporary folder. If the new version
+    inherits them, it looks for Python in the old, already deleted folder and fails with
+    "Failed to load Python DLL". So drop them and ask the new copy to start fresh.
+    """
+    env = {k: v for k, v in os.environ.items()
+           if not (k.startswith("_PYI_") or k.startswith("_MEI") or k in ("_MEIPASS2", "TCL_LIBRARY", "TK_LIBRARY"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
 def is_exe() -> bool:
     return bool(getattr(sys, "frozen", False)) and sys.platform == "win32"
 
@@ -124,7 +137,7 @@ class Updater:
                 "timeout /t 1 /nobreak >nul\r\ngoto try\r\n"
                 f':start\r\nstart "" "{old}"\r\n', encoding="utf-8")
             flags = 0x08000000 | 0x00000008  # no window, detached
-            subprocess.Popen(["cmd", "/c", str(script)], creationflags=flags, close_fds=True)
+            subprocess.Popen(["cmd", "/c", str(script)], creationflags=flags, close_fds=True, env=clean_env())
             quit_app()
             return {"ok": True}
         except Exception as e:  # noqa: BLE001

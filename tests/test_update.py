@@ -127,3 +127,13 @@ def test_hidden_robot_errors_are_shown(tmp_path):
     api.robot.tick = lambda: None
     api._safe_tick()
     assert "crash" not in api.st["alerts"]
+
+
+def test_new_version_starts_with_a_clean_environment(monkeypatch):
+    from mogreen import updater as U
+    monkeypatch.setenv("_MEIPASS2", r"C:\Temp\_MEI123")
+    monkeypatch.setenv("_PYI_APPLICATION_HOME_DIR", r"C:\Temp\_MEI123")
+    monkeypatch.setenv("PATH", "x")
+    env = U.clean_env()
+    assert "_MEIPASS2" not in env and "_PYI_APPLICATION_HOME_DIR" not in env
+    assert env["PATH"] == "x" and env["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
