@@ -134,6 +134,16 @@ def main() -> None:
         return  # Mo Green is already running: its window has been brought to the front
 
     # Until the cloud service is set up (SETUP.md step 3), accounts stay on this PC only.
+    from .app import watchdog_arm
+    from .version import VERSION
+    import datetime as _dt
+
+    try:
+        with open(app_dir() / "errors.log", "a", encoding="utf-8") as f:
+            f.write(f"--- {_dt.datetime.now():%Y-%m-%d %H:%M:%S} Mo Green v{VERSION} started\n")
+    except OSError:
+        pass
+    watchdog_arm(app_dir(), 120)  # if starting up gets stuck, errors.log says where
     cloud = None if "YOUR-ACCOUNT" in CLOUD_URL else Cloud(CLOUD_URL)
     api = Api(cloud=cloud, broker_factory=broker_factory)
     start_hidden = "--tray" in sys.argv

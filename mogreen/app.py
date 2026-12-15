@@ -70,6 +70,32 @@ def load_secret(name: str) -> str | None:
         return None
 
 
+_WATCH = {"file": None}
+
+
+def watchdog_arm(folder: Path, seconds: int = 180) -> None:
+    """If one check takes longer than `seconds`, write where every part of Mo Green is stuck to
+    errors.log (works even when Python itself is frozen), so the problem can be found."""
+    import faulthandler
+
+    try:
+        if _WATCH["file"] is None:
+            _WATCH["file"] = open(Path(folder) / "errors.log", "a", encoding="utf-8")
+        f = _WATCH["file"]
+        faulthandler.dump_traceback_later(seconds, repeat=True, file=f)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def watchdog_disarm() -> None:
+    import faulthandler
+
+    try:
+        faulthandler.cancel_dump_traceback_later()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class Api:
     def __init__(self, folder: Path | None = None, broker_factory=EFGBroker, cloud=None):
         self.dir = folder or app_dir()
@@ -82,6 +108,7 @@ class Api:
         self.broker = None
         self.robot = Robot(self.st, None, self.history)
         self.lock = threading.RLock()
+        self._connect_lock = threading.Lock()
         self.download = {"running": False, "done": 0, "total": 0, "error": None, "finished_on": None}
         self.draft_system = None
         self.window = None
@@ -106,18 +133,33 @@ class Api:
         tid, key = self.profile.get("trading_id"), load_secret("api_key")
         if not (tid and key):
             return False
+        if not self._connect_lock.acquire(timeout=1):
+            return False  # another part of Mo Green is connecting right now
         try:
+            if self.broker is not None:
+                return True
             self.broker = self.broker_factory(tid, key, paper=self.profile.get("paper", False))
             self.robot.b = self.broker
             self.history.client = self.broker.c if hasattr(self.broker, "c") else None
             return True
         except BrokerError:
             return False
+        finally:
+            self._connect_lock.release()
 
     # ------------------------------------------------------------ onboarding
     def get_state(self) -> dict:
-        """Everything the screens need, in one call."""
-        with self.lock:
+        """Everything the screens need, in one call. Never waits long for the robot: if it is busy
+        (e.g. a slow broker), the screen shows the last saved state instead of freezing."""
+        got = self.lock.acquire(timeout=3)
+        try:
+            return self._state_view()
+        finally:
+            if got:
+                self.lock.release()
+
+    def _state_view(self) -> dict:
+        if True:
             st = self.st.d
             step = "welcome"
             if self.profile.get("lang"):
@@ -659,6 +701,7 @@ class Api:
 
     def scheduler(self, stop_event: threading.Event) -> None:
         while not stop_event.is_set():
+            watchdog_arm(self.dir)
             now = now_cairo()
             needs_prices = self.download.get("finished_on") != str(date.today())
             if needs_prices and self._connect_saved() and not self.download["running"]:
@@ -671,4 +714,5 @@ class Api:
                 self.updater.install(self.quit_app)
             intraday_hours = (is_intraday(self.st["settings"]["system"]) and self.st["settings"]["running"]
                               and (10, 0) <= (now.hour, now.minute) < (14, 30))
+            watchdog_disarm()
             stop_event.wait(60 if intraday_hours or now.hour < 10 else TICK_SECONDS)
