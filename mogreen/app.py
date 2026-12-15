@@ -22,6 +22,7 @@ from .backtest import buy_and_hold, run as run_backtest
 from .broker import BrokerError, EFGBroker
 from .data import History, liquid_symbols
 from .messages import to_arabic
+from .system import is_intraday
 from .robot import Robot, State, now_cairo
 from .updater import Updater
 from . import intraday
@@ -302,6 +303,10 @@ class Api:
         s = self.draft_system if which == "draft" else self.st["settings"]["system"]
         if not s:
             return self._err("Choose a system first.")
+        if is_intraday(s):
+            return self._err("Day-trading systems can't be tested on past days yet: the broker has no minute-by-minute "
+                             "price history. Mo Green is recording it every day for later. Start with a small limit "
+                             "and watch the first sessions.")
         try:
             capital, monthly = float(capital), float(monthly or 0)
         except (TypeError, ValueError):
@@ -664,4 +669,6 @@ class Api:
             self._maybe_record_intraday(now)
             if self.updater.due():
                 self.updater.install(self.quit_app)
-            stop_event.wait(TICK_SECONDS if now.hour >= 10 else 60)
+            intraday_hours = (is_intraday(self.st["settings"]["system"]) and self.st["settings"]["running"]
+                              and (10, 0) <= (now.hour, now.minute) < (14, 30))
+            stop_event.wait(60 if intraday_hours or now.hour < 10 else TICK_SECONDS)

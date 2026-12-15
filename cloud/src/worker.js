@@ -42,7 +42,25 @@ Examples: "price above EMA21" = {"left":{"ind":"close"},"op":">","right":{"ind":
 "price above Parabolic SAR" = {"left":{"ind":"close"},"op":">","right":{"ind":"psar"}}
 "closes under EMA21 two days in a row" = {"left":{"ind":"close"},"op":"<","right":{"ind":"ema","period":21},"for_days":2}
 Rules: entry must not be empty. Keep max_positions 1-20, pct_per_position 1-100, stop_loss_pct 0.5-50.
-Signals use daily closes; orders go in the next trading day.`;
+"universe" can also have "symbols":["COMI","EAST"] (only these) and "exclude":["EAST"] (never these).
+Daily systems (the default, "timeframe":"daily"): signals use daily closes; orders go in the next trading day.
+
+DAY TRADING: if the user wants to buy and sell inside the same session (day trading, intraday, scalping,
+"sell before the close", minutes/hourly candles), build a day-trading system: add
+"timeframe":"intraday" and
+"intraday":{"bar_minutes":5,"first_entry":"10:30","last_entry":"13:45","close_all":"14:05",
+            "max_trades_per_day":5,"watch":15,"buy_limit_pct":0.5}
+- bar_minutes is the candle size: 1, 5, 10, 15, 30 or 60. Conditions are checked on TODAY's completed candles,
+  so "period" counts candles, not days (EMA 9 = 9 candles), and "for_days" counts candles.
+- To use daily prices inside a rule add "tf":"daily": {"ind":"close","tf":"daily"} = yesterday's close,
+  {"ind":"high","tf":"daily"} = yesterday's high, {"ind":"sma","period":20,"tf":"daily"} = 20-day average.
+  e.g. "breaks above yesterday's high" = {"left":{"ind":"close"},"op":">","right":{"ind":"high","tf":"daily"}}
+- Only stocks on the exchange's live Intraday (T+0) list are traded; it follows the "watch" busiest of them
+  (or the top by rank_by, set rank_by null for busiest). universe min_history_days can be 30.
+- first_entry/last_entry: buy window (10:00-14:10). close_all: everything still held is sold by then (<=14:10).
+- Use take_profit_pct and stop_loss_pct (small numbers like 1-3 are normal here); max_hold_days must be null.
+- Every stock is bought at most once a day; a buy that doesn't fill in two candles is cancelled.
+- It can't be tested on past prices yet (there's no minute history), so say they should start with a small limit.`;
 
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), {
   status, headers: { "Content-Type": "application/json" } });

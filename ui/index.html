@@ -400,7 +400,7 @@ async function sendAI(){
   if (r.reply) addMsg("ai", r.reply);
   if (r.problem) $("aiErr").textContent = r.problem;
   if (r.rules){ draft = r; showRules($("aiRules"), r.rules); $("aiTest").disabled = false; $("aiSave").disabled = false; } }
-const RK = {"Buys only":"بيشتري بس","Buys when":"بيشتري لما","How much":"بكام","Sells when":"بيبيع لما","Does nothing":"بيقعد كاش"};
+const RK = {"Buys only":"بيشتري بس","Buys when":"بيشتري لما","How much":"بكام","Sells when":"بيبيع لما","Does nothing":"بيقعد كاش","Day trading":"تداول في نفس الجلسة"};
 function showRules(el, rules){ el.innerHTML = Object.entries(rules).map(([k,v]) => `<li><b>${esc(L==="ar" ? (RK[k]||k) : k)}</b><span>${v.map(esc).join("<br>")}</span></li>`).join(""); }
 
 // ---- review

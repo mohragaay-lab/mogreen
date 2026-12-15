@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 from .backtest import STAMP_PCT
 from .broker import Broker, BrokerError
 from .strategy import Evaluator
+from .system import is_intraday
 
 CAIRO = ZoneInfo("Africa/Cairo")
 KEY_LIFE_DAYS = 7
@@ -103,6 +104,9 @@ class Robot:
         self.clock = clock
         self.sleep = sleep
         self._last_order_at = 0.0
+        from .daytrade import DayTrader
+
+        self.day = DayTrader(self)
 
     # ------------------------------------------------------------ messages
     def log(self, text: str, kind: str = "info") -> None:
@@ -204,6 +208,10 @@ class Robot:
             self.clear("market")
             self._sync()
             self._connected_ok()
+            if is_intraday(self.system):
+                self.day.tick(now)
+                st.save()
+                return
             hm = (11, 0) if demo else (now.hour, now.minute)
             plan = st["plan"]
             if (plan is None or plan["date"] != str(now.date())) and hm >= PLAN_AT:
@@ -379,11 +387,13 @@ class Robot:
         sym, pos = rec["symbol"], self.st["positions"]
         if rec["side"] == "buy":
             p = pos.get(sym, {"qty": 0, "entry_price": price, "entry_date": str(self.clock().date())})
+            if rec.get("intraday"):
+                p["intraday"] = True
             total = p["qty"] + qty
             p["entry_price"] = (p["entry_price"] * p["qty"] + price * qty) / total
             p["qty"] = total
             pos[sym] = p
-            self.log(f"Bought {qty} {sym} at EGP {price:,.2f}. Your rule: {rec.get('reason', 'buy signal')}.", "green")
+            self.log(f"Bought {qty} {sym} at EGP {fmt_price(price)}. Your rule: {rec.get('reason', 'buy signal')}.", "green")
         else:
             p = pos.get(sym)
             if p:
@@ -392,7 +402,7 @@ class Robot:
                 if p["qty"] <= 0:
                     del pos[sym]
                 sign = "+" if pnl >= 0 else "−"
-                self.log(f"Sold {qty} {sym} at EGP {price:,.2f}, {sign}EGP {abs(pnl):,.0f}. "
+                self.log(f"Sold {qty} {sym} at EGP {fmt_price(price)}, {sign}EGP {abs(pnl):,.0f}. "
                          f"Your rule: {rec.get('reason', 'sell signal')}.", "green" if pnl >= 0 else "red")
             self.clear(f"stuck-{sym}")
 
@@ -501,16 +511,20 @@ class Robot:
     def _has_open(self, sym: str, side: str) -> bool:
         return any(o["symbol"] == sym and o["side"] == side for o in self._open_records())
 
-    def _send(self, side: str, sym: str, qty: int, price: float, reason: str) -> None:
+    def _send(self, side: str, sym: str, qty: int, price: float, reason: str, same_day: bool = False,
+              intraday: bool = False) -> None:
         held = self.st["positions"].get(sym, {}).get("qty", 0)
         oid = str(uuid.uuid4())[:8]
         rec = {"id": oid, "side": side, "symbol": sym, "qty": qty, "price": price, "reason": reason,
                "status": "sending", "filled": 0, "qty_before": held, "date": str(self.clock().date()),
                "order_id": None}
+        if same_day or intraday:
+            rec["intraday"] = True
         self.st["orders"][oid] = rec
         self.st.save()  # remember the intent before sending, in case we crash mid-send
         self._pace()
-        fn = self.b.buy_limit if side == "buy" else self.b.sell_limit
+        rec["sent_at"] = self.clock().isoformat(timespec="seconds")
+        fn = self.b.buy_limit if side == "buy" else (self.b.sell_same_day if same_day else self.b.sell_limit)
         for attempt in (1, 2):
             try:
                 rec["order_id"] = fn(sym, qty, price)
@@ -571,12 +585,15 @@ class Robot:
             price = max(q.min_price or 0, round_price(q.last * 0.99))
             self._send("sell", sym, qty, price, x["reason"])
         if self.st["status"]["state"] in ("selling_then_stop", "selling_then_switch") and not self.st["positions"]:
-            if self.st["status"]["state"] == "selling_then_stop":
-                self.st["settings"]["running"] = False
-                self.st["status"]["state"] = "stopped"
-                self.log("Everything sold. Robot stopped.")
-            else:
-                self.st["status"]["state"] = "running"
+            self._finish_selling()
+
+    def _finish_selling(self) -> None:
+        if self.st["status"]["state"] == "selling_then_stop":
+            self.st["settings"]["running"] = False
+            self.st["status"]["state"] = "stopped"
+            self.log("Everything sold. Robot stopped.")
+        else:
+            self.st["status"]["state"] = "running"
 
     def _robot_value(self, quotes: dict[str, float]) -> float:
         return sum(p["qty"] * quotes.get(s, p["entry_price"]) for s, p in self.st["positions"].items())

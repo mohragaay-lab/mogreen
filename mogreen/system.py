@@ -38,7 +38,25 @@ DEFAULTS: dict[str, Any] = {
     "rank_by": {"ind": "return_pct", "period": 126},
     "sizing": {"max_positions": 5, "pct_per_position": 20.0, "min_trade_egp": 1000.0},
     "orders": {"buy_limit_pct_above_close": 1.0, "retry_max_pct": 2.0},
+    # "daily": rules on daily closes, orders the next day. "intraday": day trading (see INTRADAY).
+    "timeframe": "daily",
+    "intraday": None,
 }
+
+# Day trading: rules are checked on today's candles (bars) of `bar_minutes`, every stock is bought and sold
+# in the same session (same-day sell), and everything is sold by `close_all`. Only stocks on the exchange's
+# live Intraday (T+0) list can be traded. A value with "tf": "daily" in a rule uses daily prices instead
+# (yesterday and before), e.g. {"ind": "close", "tf": "daily"} is yesterday's close.
+INTRADAY = {
+    "bar_minutes": 5,
+    "first_entry": "10:30",  # no buys before
+    "last_entry": "13:45",  # no new buys after
+    "close_all": "14:05",  # sell everything still held, at the latest (the robot stops trading at 14:15)
+    "max_trades_per_day": 5,  # new buys a day, in total
+    "watch": 15,  # how many stocks it follows (busiest first); more means slower checks
+    "buy_limit_pct": 0.5,  # buy at up to this % above the last price
+}
+BAR_SIZES = (1, 5, 10, 15, 30, 60)
 
 
 class SystemError_(ValueError):
@@ -65,6 +83,8 @@ def _check_expr(e: Any, where: str) -> None:
             raise SystemError_(f"{where}: {key} must be a whole number 0-400")
     if "mult" in e and not isinstance(e["mult"], (int, float)):
         raise SystemError_(f"{where}: mult must be a number")
+    if e.get("tf") not in (None, "daily", "bars"):
+        raise SystemError_(f"{where}: tf must be \"daily\" or left out")
 
 
 def _check_cond(c: Any, where: str) -> None:
@@ -111,7 +131,36 @@ def load(data: dict | str) -> dict:
     sl = s["stop_loss_pct"]
     if sl is not None and not 0.5 <= float(sl) <= 50:
         raise SystemError_("Stop loss must be 0.5-50%.")
+    if s["timeframe"] not in ("daily", "intraday"):
+        raise SystemError_("Timeframe must be daily or intraday.")
+    if s["timeframe"] == "intraday":
+        s["intraday"] = _merge(INTRADAY, s.get("intraday") or {})
+        d = s["intraday"]
+        if d["bar_minutes"] not in BAR_SIZES:
+            raise SystemError_("Day trading: candle size must be 1, 5, 10, 15, 30 or 60 minutes.")
+        times = [_hm(d[k], k) for k in ("first_entry", "last_entry", "close_all")]
+        if not ((10, 0) <= times[0] <= times[1] < times[2] <= (14, 10)):
+            raise SystemError_("Day trading: times must run first buy ≤ last buy < sell-all ≤ 14:10, from 10:00.")
+        if not 1 <= int(d["max_trades_per_day"]) <= 50:
+            raise SystemError_("Day trading: trades a day must be 1-50.")
+        if not 1 <= int(d["watch"]) <= 30:
+            raise SystemError_("Day trading: stocks to follow must be 1-30.")
+        if not 0 <= float(d["buy_limit_pct"]) <= 3:
+            raise SystemError_("Day trading: buy price room must be 0-3%.")
+        s["max_hold_days"] = None
     return s
+
+
+def _hm(text: Any, what: str) -> tuple[int, int]:
+    try:
+        h, m = str(text).split(":")
+        return int(h), int(m)
+    except ValueError as exc:
+        raise SystemError_(f"Day trading: {what} must be a time like 13:45.") from exc
+
+
+def is_intraday(s: dict | None) -> bool:
+    return bool(s) and s.get("timeframe") == "intraday"
 
 
 def to_code(system: dict) -> str:
@@ -149,38 +198,50 @@ OP_WORDS = {">": "is above", "<": "is below", ">=": "is at or above", "<=": "is 
             "crosses_above": "crosses above", "crosses_below": "crosses below"}
 
 
-def expr_words(e: Any) -> str:
+def expr_words(e: Any, unit: str = "days") -> str:
     if isinstance(e, (int, float)):
         return f"{e:g}"
+    if e.get("tf") == "daily":
+        unit = "days"
     name = NAMES.get(e["ind"], e["ind"])
     p = e.get("period")
     if e["ind"] in ("sma", "ema", "rsi", "atr", "adx", "plus_di", "minus_di") and p:
         text = f"{name}{p}"
     elif p and name.endswith("last"):
-        text = f"{name} {p} days"
+        text = f"{name} {p} {unit}"
     else:
         text = name
+    if e.get("tf") == "daily" and unit == "days" and e["ind"] in ("close", "open", "high", "low", "volume", "value"):
+        text = f"yesterday's {text}"
+    elif e.get("tf") == "daily":
+        text = f"daily {text}"
     if e.get("mult") not in (None, 1):
-        text = f"{e['mult']:g}× the {text}"
+        text = f"{e['mult']:g}× {'' if text.startswith('yesterday') else 'the '}{text}"
     if e.get("shift"):
-        text += f" ({e['shift']} days ago)"
+        text += f" ({e['shift']} {unit} ago)"
     return text
 
 
-def cond_words(c: dict) -> str:
-    text = f"{expr_words(c['left'])} {OP_WORDS[c['op']]} {expr_words(c['right'])}"
+def cond_words(c: dict, unit: str = "days") -> str:
+    text = f"{expr_words(c['left'], unit)} {OP_WORDS[c['op']]} {expr_words(c['right'], unit)}"
     if c.get("for_days", 1) > 1:
-        text += f" for {c['for_days']} days in a row"
+        text += f" for {c['for_days']} {unit} in a row"
     return text[0].upper() + text[1:]
 
 
 def describe(s: dict) -> dict[str, list[str]]:
     """The system in plain words, for the Review screen."""
     u = s["universe"]
+    intra = is_intraday(s)
+    unit = f"{s['intraday']['bar_minutes']}-minute candles" if intra else "days"
     buys_only = [f"Stocks trading over EGP {u['min_avg_value_egp'] / 1e6:g}M a day on average"]
+    if intra:
+        buys_only.insert(0, "Day trading: only stocks on the exchange's Intraday (T+0) list today")
+    if u.get("exclude"):
+        buys_only.append("Never: " + ", ".join(u["exclude"]))
     if u.get("symbols"):
         buys_only.append("Only these stocks: " + ", ".join(u["symbols"]))
-    sells = [cond_words(c) for c in s["exit"]]
+    sells = [cond_words(c, unit) for c in s["exit"]]
     if s.get("stop_loss_pct"):
         sells.insert(0, f"The price falls {s['stop_loss_pct']:g}% below what you paid")
     if s.get("take_profit_pct"):
@@ -193,10 +254,19 @@ def describe(s: dict) -> dict[str, list[str]]:
         mf = s["market_filter"]
         nothing = [f"Unless {mf['symbol']}: " + "; ".join(cond_words(c) for c in mf["conditions"])
                    + ". Otherwise it sells and keeps cash."]
-    return {
+    out = {
         "Buys only": buys_only,
-        "Buys when": [cond_words(c) for c in s["entry"]],
+        "Buys when": [cond_words(c, unit) for c in s["entry"]],
         "How much": [f"Up to {sz['max_positions']} stocks, {sz['pct_per_position']:g}% of your limit each"],
         "Sells when": sells or ["Only when you stop the robot"],
         "Does nothing": nothing or ["No market filter: it can buy in any market"],
     }
+    if intra:
+        d = s["intraday"]
+        out["Day trading"] = [
+            f"Checks every {d['bar_minutes']}-minute candle; buys from {d['first_entry']} to {d['last_entry']}",
+            f"Sells everything still held by {d['close_all']} (same-day sell): nothing is kept overnight",
+            f"At most {d['max_trades_per_day']} buys a day; never buys the same stock twice in a day",
+            f"Follows the {d['watch']} busiest matching stocks; buys at up to {d['buy_limit_pct']:g}% above the last price",
+        ]
+    return out

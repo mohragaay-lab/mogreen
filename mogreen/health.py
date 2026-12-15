@@ -371,6 +371,23 @@ def run(api, net: Net | None = None, now: datetime | None = None) -> list[dict]:
                          "No one is buying at limit-down. The robot keeps trying, today and at the next open.",
                          f"بيع {sym} المخطط: عند الحد الأدنى للسعر النهارده",
                          "محدش بيشتري عند الحد الأدنى. الروبوت بيفضل يحاول، النهارده وأول الجلسة الجاية."))
+    if system.get("timeframe") == "intraday":
+        d = system.get("intraday") or {}
+        day = st.get("day") or {}
+        if day.get("date") == str(now.date()) and day.get("watch") is not None:
+            n = len(day["watch"])
+            add(_row("orders", "ok" if n else "warn", f"Day trading: following {n} stocks",
+                     f"{day.get('buys', 0)} of {d.get('max_trades_per_day')} buys used today. "
+                     f"Buys {d.get('first_entry')}–{d.get('last_entry')}, sells everything by {d.get('close_all')}.",
+                     f"تداول في نفس الجلسة: بيتابع {n} سهم",
+                     f"استخدم {day.get('buys', 0)} من {d.get('max_trades_per_day')} عمليات شراء النهارده. "
+                     f"بيشتري {d.get('first_entry')}–{d.get('last_entry')}، وبيبيع كله قبل {d.get('close_all')}."))
+        else:
+            add(_row("orders", "info", "Day trading: today's stock list not picked yet",
+                     f"It reads the exchange's Intraday (T+0) list and picks the stocks to follow before "
+                     f"{d.get('first_entry', '10:30')}.",
+                     "تداول في نفس الجلسة: لسه مختارش أسهم النهارده",
+                     f"بيقرا قائمة التداول في نفس الجلسة من البورصة ويختار الأسهم قبل {d.get('first_entry', '10:30')}."))
     stuck = [o for o in st["orders"].values() if o.get("status") in ("unknown", "sending")]
     for o in stuck:
         add(_row("orders", "warn", f"{o['side'].title()} order for {o['symbol']}: waiting for the broker's answer",

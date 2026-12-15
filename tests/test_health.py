@@ -202,3 +202,14 @@ def test_home_screen_asks_broker_at_most_every_two_minutes(api):
     for _ in range(8):  # two minutes of 15-second refreshes
         assert api.holdings_view()["ok"]
     assert len(calls) == 1
+
+
+def test_day_trading_rows(api):
+    from tests.test_daytrade import day_system
+    api.st["settings"]["system"] = day_system()
+    lv = levels(check(api))
+    assert lv["Day trading: today's stock list not picked yet"] == "info"
+    api.st.d["day"] = {"date": str(MONDAY_11.date()), "watch": ["AAA", "BBB"], "buys": 1, "traded": [], "said": []}
+    rows = check(api)
+    assert levels(rows)["Day trading: following 2 stocks"] == "ok"
+    assert health.summary(rows)["level"] == "ok", [r["title"]["en"] for r in rows if r["level"] != "ok"]

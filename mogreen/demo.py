@@ -131,6 +131,26 @@ class DemoBroker(Broker):
     def sell_limit(self, symbol, qty, price):
         return self._place("sell", symbol, qty, price)
 
+    def same_day_list(self):
+        return {s.symbol for s in self.c.list_by_class("LocalSecurity_IN")}
+
+    def today_bars(self, symbol, minutes):
+        """Made-up candles from 10:00 until now, gently drifting."""
+        now = datetime.now().replace(second=0, microsecond=0)
+        start = now.replace(hour=10, minute=0)
+        if now <= start:
+            return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+        base = float(make_history(symbol, date.today() - timedelta(days=1))["close"].iloc[-1])
+        idx = pd.date_range(start, now, freq=f"{minutes}min", inclusive="left")
+        k = np.arange(len(idx))
+        close = base * (1 + 0.006 * np.sin(k / 4 + len(symbol)) + 0.0004 * k)
+        df = pd.DataFrame({"open": close * 0.999, "high": close * 1.002, "low": close * 0.997, "close": close,
+                           "volume": 10_000 + 500 * k}, index=idx)
+        return df.round(3)
+
+    def sell_same_day(self, symbol, qty, price):
+        return self._place("sell", symbol, qty, price)
+
     def cancel(self, order_id):
         o = self.orders.get(order_id)
         if o and o.status in ("open", "partial"):

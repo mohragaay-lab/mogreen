@@ -65,6 +65,21 @@ class Broker:
     def sell_limit(self, symbol: str, qty: int, price: float) -> int: ...
     def cancel(self, order_id: int) -> None: ...
 
+    # -- day trading
+    def same_day_list(self) -> set[str]:
+        """Stocks on the exchange's live Intraday (T+0) list: may be bought and sold in one session."""
+        return set()
+
+    def today_bars(self, symbol: str, minutes: int):
+        """Today's candles so far (oldest first) as a DataFrame: open, high, low, close, volume."""
+        import pandas as pd
+
+        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+
+    def sell_same_day(self, symbol: str, qty: int, price: float) -> int:
+        """Sell shares bought earlier in this same session (T+0)."""
+        return self.sell_limit(symbol, qty, price)
+
     def device_status(self) -> dict | None:
         """This PC's chip and registration for real orders. None when the broker doesn't need one."""
         return None
@@ -229,6 +244,23 @@ class EFGBroker(Broker):
 
     def cancel(self, order_id: int) -> None:
         self._call(self.c.cancel_order, order_id)
+
+    def same_day_list(self) -> set[str]:
+        # A heavy read (the full stock list): the robot asks once a morning and keeps it.
+        return {x.symbol for x in self._call(self.c.list_same_day_eligible) if x.symbol}
+
+    def today_bars(self, symbol: str, minutes: int):
+        import pandas as pd
+
+        candles = self._call(self.c.today_candles, symbol, minutes=minutes, timeout=8)  # streaming: no rate limit
+        rows = [{"time": c.timestamp, "open": float(c.open), "high": float(c.high), "low": float(c.low),
+                 "close": float(c.close), "volume": float(c.volume or 0)} for c in candles if c.timestamp and c.close]
+        if not rows:
+            return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+        return pd.DataFrame(rows).set_index("time").sort_index()
+
+    def sell_same_day(self, symbol: str, qty: int, price: float) -> int:
+        return int(self._call(self.c.sell_limit, symbol=symbol, qty=qty, price=price, settlement="t0").order_id)
 
     def close(self) -> None:
         try:

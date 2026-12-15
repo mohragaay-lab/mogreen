@@ -1,0 +1,153 @@
+"""A simulated day-trading session with a fake broker: setup, buy on a candle rule, take profit,
+stop loss, sell-everything time, not chasing, max trades, same-day sells."""
+
+from datetime import datetime, timedelta
+
+import pandas as pd
+import pytest
+
+from mogreen import system as S
+from mogreen.broker import Quote
+from mogreen.robot import CAIRO, Robot, State
+from tests.test_robot import FakeBroker, FakeHistory, bars, every_message_has_arabic  # noqa: F401
+
+
+class DayBroker(FakeBroker):
+    def __init__(self, cash=10_000.0):
+        super().__init__(cash)
+        self.same_day = set()
+        self.candles: dict[str, list] = {}  # symbol -> [(time, open, high, low, close, volume)]
+        self.same_day_sells = []
+
+    def same_day_list(self):
+        return set(self.same_day)
+
+    def today_bars(self, symbol, minutes=5):
+        rows = self.candles.get(symbol, [])
+        if not rows:
+            return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+        df = pd.DataFrame(rows, columns=["time", "open", "high", "low", "close", "volume"]).set_index("time")
+        return df
+
+    def sell_same_day(self, s, q, p):
+        self.same_day_sells.append((s, q, p))
+        return self._place("sell", s, q, p)
+
+
+def at(h, m):
+    return datetime(2026, 12, 7, h, m, tzinfo=CAIRO)
+
+
+def day_system(**intraday):
+    return S.load({
+        "format": "mogreen-system/1", "name": "Test day trader", "timeframe": "intraday",
+        "universe": {"min_avg_value_egp": 1_000_000, "avg_days": 20, "min_history_days": 30},
+        "entry": [{"left": {"ind": "close"}, "op": ">", "right": {"ind": "close", "tf": "daily"}}],
+        "exit": [], "market_filter": None, "stop_loss_pct": 1, "take_profit_pct": 2,
+        "sizing": {"max_positions": 2, "pct_per_position": 50, "min_trade_egp": 500},
+        "intraday": {"bar_minutes": 5, "max_trades_per_day": 3, "watch": 5, **intraday},
+    })
+
+
+@pytest.fixture
+def day(tmp_path):
+    st = State(tmp_path / "state.json")
+    st["settings"].update(system=day_system(), limit_egp=10_000, running=True)
+    st["status"]["state"] = "running"
+    b = DayBroker()
+    data = {"AAA": bars([10.0] * 60), "BBB": bars([20.0] * 60, volume=4_000_000), "CCC": bars([5.0] * 60)}
+    b.same_day = {"AAA", "BBB"}  # CCC can't be day-traded
+    for s, df in data.items():
+        last = float(df["close"].iloc[-1])
+        b.prices[s] = Quote(s, last, last * 0.8, last * 1.2)
+    clock = {"t": at(10, 25)}
+    r = Robot(st, b, FakeHistory(data), clock=lambda: clock["t"], sleep=lambda s: None)
+    return r, b, st, clock
+
+
+def candle(b, sym, h, m, close):
+    b.candles.setdefault(sym, []).append((at(h, m), close, close, close, close, 1000.0))
+    b.prices[sym] = Quote(sym, close, b.prices[sym].min_price, b.prices[sym].max_price)
+
+
+def tick(r, clock, h, m):
+    clock["t"] = at(h, m)
+    r.tick()
+
+
+def test_full_day(day):
+    r, b, st, clock = day
+    tick(r, clock, 10, 25)  # before the buy window: nothing
+    assert not b.sent
+    # 10:30 candle forming: rule needs a completed candle above yesterday's close
+    candle(b, "AAA", 10, 25, 10.05)
+    candle(b, "BBB", 10, 25, 19.90)
+    tick(r, clock, 10, 31)
+    assert st["day"]["watch"] == ["BBB", "AAA"]  # busiest first; CCC not on the intraday list
+    assert [x[1] for x in b.sent] == ["AAA"]  # BBB is below yesterday
+    side, sym, q, p = b.sent[0]
+    assert p == pytest.approx(10.10, abs=0.01)  # 0.5% above last
+    tick(r, clock, 10, 32)  # sync the fill
+    assert st["positions"]["AAA"]["intraday"] is True
+    # same candle: no repeat buy of AAA ever today
+    candle(b, "AAA", 10, 30, 10.20)
+    tick(r, clock, 10, 36)
+    assert [x[1] for x in b.sent].count("AAA") == 1
+    # take profit 2% → same-day sell
+    b.prices["AAA"] = Quote("AAA", 10.40, 8, 12)
+    tick(r, clock, 10, 40)
+    assert b.same_day_sells and b.same_day_sells[0][0] == "AAA"
+    tick(r, clock, 10, 41)
+    assert "AAA" not in st["positions"]
+    # BBB turns up → bought, then sold at the close-all time
+    candle(b, "BBB", 10, 40, 20.30)
+    tick(r, clock, 10, 46)
+    assert "BBB" in [x[1] for x in b.sent if x[0] == "buy"]
+    tick(r, clock, 10, 47)
+    assert st["positions"]["BBB"]["qty"] > 0
+    tick(r, clock, 14, 5)
+    assert [x[0] for x in b.same_day_sells] == ["AAA", "BBB"]
+    tick(r, clock, 14, 6)
+    assert not st["positions"]
+
+
+def test_stop_loss_and_no_chasing(day):
+    r, b, st, clock = day
+    b.auto_fill = False
+    candle(b, "AAA", 10, 25, 10.05)
+    tick(r, clock, 10, 31)
+    oid = max(b.orders)
+    # not filled in two candles (10 minutes) → cancelled, and AAA not bought again today
+    tick(r, clock, 10, 42)
+    assert b.orders[oid].status == "cancelled"
+    candle(b, "AAA", 10, 40, 10.30)
+    tick(r, clock, 10, 46)
+    tick(r, clock, 10, 51)
+    assert [x[0] for x in b.sent].count("buy") == 1
+    # BBB bought, then the stop loss hits
+    b.auto_fill = True
+    candle(b, "BBB", 10, 50, 20.30)
+    tick(r, clock, 10, 56)  # a new candle: rules checked again
+    tick(r, clock, 10, 57)
+    entry = st["positions"]["BBB"]["entry_price"]
+    b.prices["BBB"] = Quote("BBB", entry * 0.985, 16, 24)
+    tick(r, clock, 10, 58)
+    assert b.same_day_sells and b.same_day_sells[-1][0] == "BBB"
+    tick(r, clock, 10, 59)
+    assert any("stop loss" in x["text"] for x in st["log"]), [x["text"] for x in st["log"]][:5]
+
+
+def test_daily_system_not_touched(tmp_path):
+    from mogreen.system import is_intraday
+    assert not is_intraday(S.load({"format": "mogreen-system/1", "name": "x",
+                                   "entry": [{"left": {"ind": "close"}, "op": ">", "right": 1}]}))
+
+
+def test_backtest_refuses_intraday(tmp_path, monkeypatch):
+    from mogreen.app import Api  # noqa
+    api = Api.__new__(Api)
+    api.draft_system = day_system()
+    api.st = {"settings": {"system": None}}
+    api._err = lambda m, **k: {"ok": False, "error": m}
+    r = Api.backtest(api)
+    assert not r["ok"] and "Day-trading" in r["error"]
