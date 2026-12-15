@@ -193,3 +193,12 @@ def test_telegram_report_and_connect(api, monkeypatch):
     assert r["ok"] and opened == ["https://t.me/MoGreenAlertsBot?start=abc"]
     api.profile.pop("token")
     assert not api.telegram_info()["ok"]  # needs the online account
+
+
+def test_home_screen_asks_broker_at_most_every_two_minutes(api):
+    calls = []
+    real = api.fake.cash
+    api.fake.cash = lambda: calls.append(1) or real()
+    for _ in range(8):  # two minutes of 15-second refreshes
+        assert api.holdings_view()["ok"]
+    assert len(calls) == 1

@@ -447,6 +447,16 @@ class Api:
         """Robot's stocks with live prices, cash and totals, for the home screen."""
         if not self._connect_saved():
             return self._err("Not connected.")
+        # The screen refreshes every 15 s, but asking the broker that often can trip its firewall
+        # ("API gateway rejected the request"). Ask at most every 2 minutes; show the last answer meanwhile.
+        cached = self._last_holdings
+        if cached and time.time() - cached[0] < 120 and set(r["symbol"] for r in cached[1].get("rows", [])) == set(self.st["positions"]):
+            c = cached[1]
+            limit = self.st["settings"]["limit_egp"]
+            return self._ok(rows=c["rows"], invested=c["invested"], open_gain=c["gain"], cash=c["cash"], limit=limit,
+                            using=min(limit, c["invested"] + c["cash"]))
+        if self.st["status"].get("pause") == "unreachable":
+            return self._err("Couldn't reach your broker.")  # the robot is already retrying; don't add to it
         try:
             rows, invested, pnl = [], 0.0, 0.0
             for sym, p in self.st["positions"].items():
