@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import os
 import time
 import uuid
@@ -42,8 +43,15 @@ def is_trading_day(d: date) -> bool:
     return d.weekday() in (6, 0, 1, 2, 3)  # Sun..Thu (holidays come from the broker)
 
 
-def round_price(p: float, places: int = 2) -> float:
+def round_price(p: float, places: int | None = None) -> float:
+    """Round down to a price the EGX accepts: steps of 0.001 below EGP 2, 0.01 from EGP 2 up."""
+    if places is None:
+        places = 3 if p < 2 else 2
     return math.floor(p * 10**places + 1e-9) / 10**places
+
+
+def fmt_price(p: float) -> str:
+    return f"{p:,.3f}" if p < 2 else f"{p:,.2f}"
 
 
 class State:
@@ -224,14 +232,28 @@ class Robot:
                 self.alert("device", "red", "Windows needs to confirm this PC for trading.",
                            f"EFG registers your PC's security chip before the first real order. If Windows shows a "
                            f"security prompt, click Yes. Details: {str(exc)[:160]}", "health")
+            if exc.kind == "device" and "already has a device" in str(exc).lower():
+                self.alert("device", "red", "Your account is registered on another PC.",
+                           "EFG allows orders from one PC per account. On the EFG Hermes ONE website: Account → "
+                           "Trading → Younit API Key → enrolled devices, revoke the old PC. The next order "
+                           "registers this one.", "health")
             s["fails"] += 1
-            if s["fails"] >= 2 and s["pause"] != "unreachable":
-                s["pause"] = "unreachable"
-                s["state"] = "paused"
-                s["offline_since"] = self.clock().isoformat(timespec="minutes")
+            text = "No new buys until it's back. It keeps trying to sell."
+            msg = str(exc)
+            if "gateway" in msg.lower() or "support id" in msg.lower():
+                sid = re.search(r"support id[^0-9]*([0-9]{6,})", msg, re.I)
+                text = ("The broker's security gateway is refusing requests from this PC. Turn off any VPN, or "
+                        "try another internet connection (your phone's hotspot). If it keeps happening, send "
+                        f"support@younit.io the support ID{' ' + sid.group(1) if sid else ''}.")
+            if s["fails"] >= 2:
+                last = self.clock().strftime("%H:%M")
+                if s["pause"] != "unreachable":
+                    s["pause"] = "unreachable"
+                    s["state"] = "paused"
+                    s["offline_since"] = self.clock().isoformat(timespec="minutes")
+                    self.log("Paused: couldn't reach your broker.", "red")
                 self.alert("unreachable", "red", "Robot paused: can't reach your broker.",
-                           "No new buys until it's back. It keeps trying to sell.", "reconnect")
-                self.log("Paused: couldn't reach your broker.", "red")
+                           f"{text} Last try {last}; it tries again every 5 minutes.", "reconnect")
         else:
             self.log(f"Broker said: {exc}", "amber")
 
@@ -273,6 +295,12 @@ class Robot:
                 self._resolve_unknown(rec, hold, open_now)
                 continue
             info = self.b.order(rec["order_id"])
+            if info.status == "unknown" and rec["order_id"] not in open_now:
+                # Closed, but the broker's lists don't show it (yet). After two checks, judge by the shares.
+                rec["unseen"] = rec.get("unseen", 0) + 1
+                if rec["unseen"] >= 2:
+                    self._close_by_holdings(rec, self.b.holdings())
+                continue
             new_fill = max(0, info.filled - rec.get("filled", 0))
             if new_fill:
                 self._apply_fill(rec, new_fill, info.price or rec["price"])
@@ -328,6 +356,19 @@ class Robot:
                     if b["symbol"] == rec["symbol"] and b.get("tries", 1) < 3:
                         b["tries"] = b.get("tries", 1) + 1
                         b["done"] = False
+
+    def _close_by_holdings(self, rec: dict, hold) -> None:
+        """An order the broker no longer lists: count what the share change shows, then close it."""
+        before = rec.get("qty_before", 0)
+        real = hold.get(rec["symbol"])
+        real_qty = real.qty if real else 0
+        done = real_qty - before if rec["side"] == "buy" else before - real_qty
+        done = max(0, min(rec["qty"], done)) - rec.get("filled", 0)
+        if done > 0:
+            self._apply_fill(rec, done, rec["price"])
+        rec["status"] = "filled" if rec.get("filled", 0) >= rec["qty"] else "expired"
+        self.log(f"Checked with the broker: the {rec['side']} order for {rec['symbol']} is closed "
+                 f"({rec.get('filled', 0)} of {rec['qty']} done).")
 
     def _apply_fill(self, rec: dict, qty: int, price: float) -> None:
         rec["filled"] = rec.get("filled", 0) + qty
@@ -432,15 +473,19 @@ class Robot:
                 buys.append({**c, "retry": True})
                 slots -= 1
         self.st["carry_buys"] = []
+        no_slot = []
         for sym in sig["buy"]:
             if any(b["symbol"] == sym for b in buys):
                 continue
             if slots <= 0:
-                self.log(f"Skipped {sym}: no free slot (already holding {s['sizing']['max_positions']} stocks).")
+                no_slot.append(sym)
                 continue
             close = float(data[sym].at[day, "close"])
             buys.append({"symbol": sym, "signal_close": close, "retry": False})
             slots -= 1
+        if no_slot:
+            shown = ", ".join(no_slot[:8]) + (f" and {len(no_slot) - 8} more" if len(no_slot) > 8 else "")
+            self.log(f"Also matched your rules, but all {s['sizing']['max_positions']} slots are taken: {shown}.")
         plan["buys"] = buys
         self.st.d["plan"] = plan
         if plan["sells"] or plan["buys"]:
@@ -470,7 +515,7 @@ class Robot:
             try:
                 rec["order_id"] = fn(sym, qty, price)
                 rec["status"] = "open"
-                self.log(f"Placed order: {side} {qty} {sym} at up to EGP {price:,.2f}. Waiting for it to fill.")
+                self.log(f"Placed order: {side} {qty} {sym} at up to EGP {fmt_price(price)}. Waiting for it to fill.")
                 return
             except BrokerError as exc:
                 if exc.kind == "invalid" and attempt == 1:

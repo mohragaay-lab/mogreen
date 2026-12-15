@@ -101,6 +101,10 @@ class EFGBroker(Broker):
             raise self._wrap(exc) from exc
         self.paper = paper
         self._symbols: dict[int, str] = {}
+        self._rows: list | None = None  # list_orders rows, reused within one check
+        self._rows_at = 0.0
+        self._hist: list | None = None
+        self._hist_at = 0.0
 
     @staticmethod
     def _wrap(exc: Exception) -> BrokerError:
@@ -164,25 +168,58 @@ class EFGBroker(Broker):
                 self._symbols[s.stock_id] = s.symbol
         return self._symbols.get(stock_id, str(stock_id))
 
+    def _order_rows(self, fresh: bool = False) -> list:
+        """Today's live and recent orders (younit: list_orders is the call for order status)."""
+        import time as _t
+
+        if fresh or self._rows is None or _t.monotonic() - self._rows_at > 20:
+            self._rows = list(self._call(self.c.list_orders))
+            self._rows_at = _t.monotonic()
+        return self._rows
+
+    def _row_info(self, r: dict) -> OrderInfo:
+        qty, filled = int(r.get("Quantity") or 0), int(r.get("ExecutedQty") or 0)
+        st = _status(str(r.get("Status") or ""), qty, filled)
+        sym = str(r.get("ReuterId") or "").split(".")[0] or self._sym(r.get("StockId"))
+        side = "buy" if "buy" in str(r.get("OrderTypeName", "")).lower() else "sell"
+        avg = r.get("Average")
+        price = float(avg) if avg and filled else r.get("Price")
+        return OrderInfo(int(r["OrderId"]), sym, side, qty, filled, price, st)
+
     def open_orders(self) -> list[OrderInfo]:
-        rows = self._call(self.c.list_orders)
         out = []
-        for r in rows:
-            qty, filled = int(r.get("Quantity") or 0), int(r.get("ExecutedQty") or 0)
-            st = _status(str(r.get("Status", "")), qty, filled)
-            if st not in ("open", "partial"):
-                continue
-            sym = str(r.get("ReuterId") or "").split(".")[0] or self._sym(r.get("StockId"))
-            side = "buy" if "buy" in str(r.get("OrderTypeName", "")).lower() else "sell"
-            out.append(OrderInfo(int(r["OrderId"]), sym, side, qty, filled, r.get("Price"), st))
+        for r in self._order_rows(fresh=True):
+            info = self._row_info(r)
+            if info.status in ("open", "partial"):
+                out.append(info)
         return out
 
     def order(self, order_id: int) -> OrderInfo:
-        o = self._call(self.c.get_order, order_id)
-        qty, filled = int(o.quantity or 0), int(getattr(o, "filled_quantity", 0) or 0)
-        side = "buy" if "buy" in str(o.operation_type).lower() else "sell"
-        return OrderInfo(order_id, o.symbol or self._sym(o.stock_id), side, qty, filled, o.price,
-                         _status(o.status_text, qty, filled))
+        """One order's status and fills.
+
+        Not get_order(): younit says it has no status and can fail on closed orders. Look in
+        list_orders() first, then in the order history; if neither knows it yet, say "unknown".
+        """
+        import time as _t
+
+        for r in self._order_rows():
+            if int(r.get("OrderId") or 0) == int(order_id):
+                return self._row_info(r)
+        if self._hist is None or _t.monotonic() - self._hist_at > 60:  # a heavy read: at most once a minute
+            try:
+                self._hist = list(self._call(self.c.order_history))
+            except BrokerError:
+                self._hist = []
+            self._hist_at = _t.monotonic()
+        for h in self._hist:
+            if int(getattr(h, "order_id", 0) or 0) == int(order_id):
+                qty = int(h.quantity or 0)
+                st = _status(h.status, qty, 0)
+                filled = qty if st == "filled" else 0
+                side = "buy" if "buy" in str(h.transaction_type or h.order_type or "").lower() else "sell"
+                sym = str(h.reuter_id or "").split(".")[0] or self._sym(h.stock_id)
+                return OrderInfo(int(order_id), sym, side, qty, filled, h.average or h.price, st)
+        return OrderInfo(int(order_id), "", "buy", 0, 0, None, "unknown")
 
     def buy_limit(self, symbol: str, qty: int, price: float) -> int:
         return int(self._call(self.c.buy_limit, symbol=symbol, qty=qty, price=price).order_id)
