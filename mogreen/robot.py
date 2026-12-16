@@ -403,6 +403,15 @@ class Robot:
             rec.update(order_id=match[0].order_id, status=match[0].status)
             self.log(f"Checked with the broker: your {rec['side']} order for {rec['symbol']} did go through.")
             return
+        # 16 Dec: the account list shows today's buys minutes late, so look the order up in the broker's
+        # order lists first (it may have been executed at once, with no open order left to find).
+        found = self.b.find_order(rec["symbol"], rec["side"], rec["qty"]) if hasattr(self.b, "find_order") else None
+        if found is not None and found.order_id not in {r.get("order_id") for r in self.st["orders"].values()}:
+            rec.update(order_id=found.order_id, status=found.status if found.status != "unknown" else "open")
+            if found.status == "filled":
+                rec["status"] = "open"  # _sync counts the fill from the broker at the next check
+            self.log(f"Checked with the broker: your {rec['side']} order for {rec['symbol']} did go through.")
+            return
         before = rec.get("qty_before", 0)
         real = hold.get(rec["symbol"])
         real_qty = real.qty if real else 0

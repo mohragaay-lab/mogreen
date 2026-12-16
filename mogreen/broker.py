@@ -271,6 +271,31 @@ class EFGBroker(Broker):
             return row
         return OrderInfo(int(order_id), "", "buy", 0, 0, None, "unknown")
 
+    def find_order(self, symbol: str, side: str, qty: int):
+        """Today's order for this stock/side/size in the broker's lists (live list, then history), or None.
+        For an order sent when the connection dropped, so we never got its number."""
+        import time as _t
+
+        for r in self._order_rows(fresh=True):
+            info = self._row_info(r)
+            if info.symbol == symbol and info.side == side and info.qty == qty:
+                return info
+        try:
+            self._hist = list(self._call(self.c.order_history))
+            self._hist_at = _t.monotonic()
+        except BrokerError:
+            return None
+        today = __import__("datetime").date.today()
+        for h in self._hist:
+            d = getattr(h, "order_date", None)
+            if d is not None and hasattr(d, "date") and d.date() != today:
+                continue
+            sym = str(getattr(h, "reuter_id", "") or "").split(".")[0] or self._sym(getattr(h, "stock_id", None))
+            hs = "buy" if "buy" in str(getattr(h, "transaction_type", "") or "").lower() else "sell"
+            if sym == symbol and hs == side and int(getattr(h, "quantity", 0) or 0) == qty:
+                return self._from_history(int(h.order_id))
+        return None
+
     def raw_order(self, order_id: int) -> dict:
         """What the broker's lists say about one order, for the error log."""
         out = {}

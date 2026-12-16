@@ -128,3 +128,20 @@ def test_bad_request_is_a_refusal_not_a_lost_connection():
     from younit import exceptions as E
     err = EFGBroker._wrap(E.BadRequest("Some other refusal") if True else None)
     assert err.kind == "rejected"
+
+
+def test_lost_answer_order_found_in_history_not_marked_failed(tmp_path):
+    """Connection dropped while sending; the buy executed at once and the account list is still late."""
+    st = State(tmp_path / "s.json")
+    b = FakeBroker(cash=5000)
+    rb = Robot(st, b, clock=lambda: NOW)
+    st["orders"] = {"a": {"id": "a", "side": "buy", "symbol": "HRHO", "qty": 7, "price": 25.0, "status": "unknown",
+                          "filled": 0, "qty_before": 0, "date": "2026-12-15", "order_id": None}}
+    b.hold = {}  # account list late
+    done = OrderInfo(901, "HRHO", "buy", 7, 7, 24.9, "filled")
+    b.find_order = lambda sym, side, qty: done
+    b.order = lambda oid: done
+    rb._sync()
+    assert st["orders"]["a"]["order_id"] == 901
+    rb._sync()
+    assert st["orders"]["a"]["status"] == "filled" and st["positions"]["HRHO"]["qty"] == 7

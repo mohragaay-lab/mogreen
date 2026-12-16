@@ -45,3 +45,27 @@ def test_window_only_sees_api_methods(tmp_path):
     assert {"get_state", "go_live", "stop", "health_check"} <= names
     assert not names & {"window", "broker", "history", "st", "robot", "updater", "cloud", "profile"}
     assert all(callable(getattr(js, n)) for n in names)
+
+
+def test_start_runs_through_with_a_fake_window(monkeypatch, tmp_path):
+    """16 Dec: a missing import crashed Mo Green at start. Run main() up to the window, with a fake webview."""
+    import sys
+    import types
+    calls = {}
+
+    class Ev:
+        def __iadd__(self, f):
+            return self
+
+    class Win:
+        def __init__(self):
+            self.events = types.SimpleNamespace(closing=Ev(), loaded=Ev())
+
+    wv = types.ModuleType("webview")
+    wv.create_window = lambda *a, **k: (calls.setdefault("window", k), Win())[1]
+    wv.start = lambda *a, **k: calls.setdefault("start", k)
+    monkeypatch.setitem(sys.modules, "webview", wv)
+    monkeypatch.setattr(M, "claim_single_instance", lambda: object())
+    M.main()
+    assert "storage_path" in calls["start"]
+    assert not hasattr(calls["window"]["js_api"], "window")
