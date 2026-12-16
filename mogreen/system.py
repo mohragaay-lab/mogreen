@@ -169,6 +169,14 @@ def _hm(text: Any, what: str) -> tuple[int, int]:
         raise SystemError_(f"Day trading: {what} must be a time like 13:45.") from exc
 
 
+def _intraday_sells(s: dict) -> list[str]:
+    d = s["intraday"]
+    if d.get("overnight"):
+        return ["At the next session, with a next-day (T+1) sell"]
+    out = [f"{d['hold_minutes']} minutes after buying"] if d.get("hold_minutes") else []
+    return out + [f"Everything still held by {d['close_all']} (same-day sell)"]
+
+
 def is_intraday(s: dict | None) -> bool:
     return bool(s) and s.get("timeframe") == "intraday"
 
@@ -268,7 +276,7 @@ def describe(s: dict) -> dict[str, list[str]]:
         "Buys only": buys_only,
         "Buys when": [cond_words(c, unit) for c in s["entry"]],
         "How much": [f"Up to {sz['max_positions']} stocks, {sz['pct_per_position']:g}% of your limit each"],
-        "Sells when": sells or ["Only when you stop the robot"],
+        "Sells when": (sells + _intraday_sells(s)) if intra else (sells or ["Only when you stop the robot"]),
         "Does nothing": nothing or ["No market filter: it can buy in any market"],
     }
     if intra:
