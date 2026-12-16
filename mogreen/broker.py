@@ -234,16 +234,41 @@ class EFGBroker(Broker):
         """
         import time as _t
 
+        row = None
         for r in self._order_rows():
             if int(r.get("OrderId") or 0) == int(order_id):
-                return self._row_info(r)
+                row = self._row_info(r)
+                if row.status not in ("open", "partial"):
+                    return row
+                break
+        # Still open in the live list (or not there): the order history may already know it's done.
+        # 16 Dec: same-day (T+0) sells were filled at the broker but stayed "open" in the live list.
         if self._hist is None or _t.monotonic() - self._hist_at > 60:  # a heavy read: at most once a minute
             try:
                 self._hist = list(self._call(self.c.order_history))
             except BrokerError:
                 self._hist = []
             self._hist_at = _t.monotonic()
-        for h in self._hist:
+        found = self._from_history(order_id)
+        if found is not None and (row is None or found.status in ("filled", "cancelled", "rejected", "expired")):
+            return found
+        if row is not None:
+            return row
+        return OrderInfo(int(order_id), "", "buy", 0, 0, None, "unknown")
+
+    def raw_order(self, order_id: int) -> dict:
+        """What the broker's lists say about one order, for the error log."""
+        out = {}
+        for r in self._rows or []:
+            if int(r.get("OrderId") or 0) == int(order_id):
+                out["live"] = r
+        for h in self._hist or []:
+            if int(getattr(h, "order_id", 0) or 0) == int(order_id):
+                out["history"] = getattr(h, "model_dump", lambda: str(h))()
+        return out
+
+    def _from_history(self, order_id: int):
+        for h in self._hist or []:
             if int(getattr(h, "order_id", 0) or 0) == int(order_id):
                 qty = int(h.quantity or 0)
                 st = _status(h.status, qty, 0)
@@ -251,7 +276,7 @@ class EFGBroker(Broker):
                 side = "buy" if "buy" in str(h.transaction_type or h.order_type or "").lower() else "sell"
                 sym = str(h.reuter_id or "").split(".")[0] or self._sym(h.stock_id)
                 return OrderInfo(int(order_id), sym, side, qty, filled, h.average or h.price, st)
-        return OrderInfo(int(order_id), "", "buy", 0, 0, None, "unknown")
+        return None
 
     def buy_limit(self, symbol: str, qty: int, price: float) -> int:
         return int(self._call(self.c.buy_limit, symbol=symbol, qty=qty, price=price).order_id)

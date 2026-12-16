@@ -303,6 +303,7 @@ class Robot:
                 self._resolve_unknown(rec, hold, open_now)
                 continue
             info = self.b.order(rec["order_id"])
+            self._note_stuck(rec, info)
             if info.status == "unknown" and rec["order_id"] not in open_now:
                 # Closed, but the broker's lists don't show it (yet). After two checks, judge by the shares.
                 rec["unseen"] = rec.get("unseen", 0) + 1
@@ -338,11 +339,30 @@ class Robot:
                 else:
                     p["qty"] = real_qty
                     self.log(f"{sym}: you have fewer shares than the robot bought. Now managing {real_qty}.")
-            elif real_qty > p["qty"]:
+            elif real_qty > p["qty"] and not p.get("intraday"):  # day-trades: bought+sold today both show unsettled
                 key = f"extra-{sym}"
                 if key not in self.st["alerts"]:
                     self.alert(key, "info", f"More {sym} shares than the robot bought.",
                                "The robot only manages its own shares. The extra ones are yours.")
+
+    def _note_stuck(self, rec: dict, info) -> None:
+        """An order still open 3+ minutes after it was sent: write what the broker says, once."""
+        if info.status not in ("open", "partial") or rec.get("stuck_noted") or not rec.get("sent_at"):
+            return
+        try:
+            from datetime import datetime as _dt
+
+            if (self.clock() - _dt.fromisoformat(rec["sent_at"])).total_seconds() < 180:
+                return
+            rec["stuck_noted"] = True
+            from .app import app_dir
+
+            raw = self.b.raw_order(rec["order_id"]) if hasattr(self.b, "raw_order") else {}
+            with open(app_dir() / "errors.log", "a", encoding="utf-8") as f:
+                f.write(f"--- {self.clock().isoformat(timespec='seconds')} order {rec['order_id']} {rec['side']} "
+                        f"{rec['qty']} {rec['symbol']} still open after 3 min. Broker says: {raw}\n")
+        except Exception:  # noqa: BLE001
+            pass
 
     def _note_missing(self, sym: str, p: dict, real_qty: int) -> None:
         """Write once what the broker's account list said, so a mismatch can be understood later."""
