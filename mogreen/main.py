@@ -203,7 +203,16 @@ def main() -> None:
 
         threading.Thread(target=run_robot, daemon=True).start()
 
-    webview.start(started, debug="--debug" in sys.argv)
+    # Its own browser folder for each start: a window process left behind by the last copy (or an update)
+    # kept the shared folder locked, and the new window hung at start (16 Dec). Old folders are cleared.
+    import shutil
+    import tempfile
+
+    base = Path(tempfile.gettempdir())
+    for old in base.glob("mogreen-wv-*"):
+        shutil.rmtree(old, ignore_errors=True)
+    storage = tempfile.mkdtemp(prefix="mogreen-wv-")
+    webview.start(started, debug="--debug" in sys.argv, storage_path=storage)
 
 
 if __name__ == "__main__":
