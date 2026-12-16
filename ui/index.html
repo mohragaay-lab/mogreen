@@ -276,7 +276,7 @@ ready_live:"You're ready to go live",check_last:"Check everything one last time.
 before_list:"<li>It's fully automatic. It buys and sells without asking you.</li><li><b>Keep your computer on</b> and Mo Green open during market hours (10:00–14:30). If it's off, the robot can't trade.</li><li>The first order asks Windows for permission once. Click Yes.</li><li>You can press <b>Stop</b> anytime.</li>",
 start:"Start my robot",gl_sys:"System",gl_broker:"Broker",gl_limit:"Money limit",gl_when:"When it works",gl_when_v:"Market days, Sunday to Thursday, 10:00–14:30",change:"Change",
 running:"Running",paused:"Paused",stopped:"Stopped",selling:"Selling, then stopping",add_money:"Add money",change_sys:"Change system",stop_btn:"Stop robot",start_btn:"Start robot",
-k_using:"Using of your limit",k_invested:"Invested",k_gain:"Open gain / loss",k_cash:"Cash in account",own:"What you own",stock:"Stock",shares:"Shares",price:"Price",gainloss:"Gain / loss",did:"What your robot did",
+k_using:"Using of your limit",k_invested:"Invested",k_gain:"Open gain / loss",k_cash:"Cash in account",can_spend:"({n} to spend now)",own:"What you own",stock:"Stock",shares:"Shares",price:"Price",gainloss:"Gain / loss",did:"What your robot did",
 no_stocks:"No stocks yet. The robot buys when your rules say so.",foot:"Keep your PC on and Mo Green open during market hours (10:00–14:30), or the robot can't trade. Last check: {t}",
 stop_q:"Stop your robot?",stop_sub:"Open orders are cancelled first. What should happen to the stocks it holds?",keep:"Keep my stocks",keep_sub:"The robot stops. The stocks stay in your account and you manage them.",
 sell_all:"Sell everything",sell_all_sub:"The robot sells all its stocks at the next check, then stops.",cancel:"Cancel",stop_robot:"Stop robot",
@@ -319,7 +319,7 @@ ready_live:"كله جاهز للتشغيل",check_last:"راجع كل حاجة �
 before_list:"<li>أوتوماتيك بالكامل. بيشتري ويبيع من غير ما يسألك.</li><li><b>خلّي الكمبيوتر شغّال</b> وMo Green مفتوح وقت السوق (10:00–14:30). لو مقفول، الروبوت مش هيقدر يتداول.</li><li>أول أمر هيطلب إذن من ويندوز مرة واحدة. اضغط Yes.</li><li>تقدر تضغط <b>إيقاف</b> في أي وقت.</li>",
 start:"شغّل الروبوت",gl_sys:"النظام",gl_broker:"شركة السمسرة",gl_limit:"حد الفلوس",gl_when:"بيشتغل إمتى",gl_when_v:"أيام البورصة، من الأحد للخميس، 10:00–14:30",change:"غيّر",
 running:"شغّال",paused:"متوقف مؤقتاً",stopped:"متوقف",selling:"بيبيع وبعدين هيقف",add_money:"زوّد الفلوس",change_sys:"غيّر النظام",stop_btn:"أوقف الروبوت",start_btn:"شغّل الروبوت",
-k_using:"المستخدم من الحد",k_invested:"مستثمر",k_gain:"مكسب / خسارة مفتوحة",k_cash:"الكاش في الحساب",own:"اللي عندك",stock:"السهم",shares:"الكمية",price:"السعر",gainloss:"مكسب / خسارة",did:"الروبوت عمل إيه",
+k_using:"المستخدم من الحد",k_invested:"مستثمر",k_gain:"مكسب / خسارة مفتوحة",k_cash:"الكاش في الحساب",can_spend:"({n} متاح للصرف دلوقتي)",own:"اللي عندك",stock:"السهم",shares:"الكمية",price:"السعر",gainloss:"مكسب / خسارة",did:"الروبوت عمل إيه",
 no_stocks:"لسه مفيش أسهم. الروبوت بيشتري لما قواعدك تقول كده.",foot:"خلّي الكمبيوتر شغّال وMo Green مفتوح وقت السوق (10:00–14:30)، وإلا الروبوت مش هيقدر يتداول. آخر فحص: {t}",
 stop_q:"توقف الروبوت؟",stop_sub:"الأوامر المفتوحة هتتلغي الأول. تحب إيه يحصل للأسهم اللي معاه؟",keep:"سيب الأسهم",keep_sub:"الروبوت يقف. الأسهم تفضل في حسابك وإنت تتصرف فيها.",
 sell_all:"بيع كل حاجة",sell_all_sub:"الروبوت يبيع كل أسهمه في الفحص الجاي، وبعدين يقف.",cancel:"إلغاء",stop_robot:"أوقف الروبوت",
@@ -528,7 +528,7 @@ async function doUpdate(){
 async function renderHoldings(){
   const h = await api("holdings_view"); if (!h.ok) return;
   $("kUsing").textContent = `EGP ${egp(h.using)} / ${egp(h.limit)}`; $("kInv").textContent = "EGP " + egp(h.invested);
-  $("kGain").textContent = (h.open_gain>=0?"+":"−") + "EGP " + egp(Math.abs(h.open_gain)); $("kGain").className = h.open_gain>=0?"pos":"neg"; $("kCash").textContent = "EGP " + egp(h.cash);
+  $("kGain").textContent = (h.open_gain>=0?"+":"−") + "EGP " + egp(Math.abs(h.open_gain)); $("kGain").className = h.open_gain>=0?"pos":"neg"; $("kCash").textContent = "EGP " + egp(h.balance ?? h.cash) + (h.balance != null && Math.abs(h.balance - h.cash) >= 1 ? " " + t("can_spend", {n: egp(h.cash)}) : "");
   $("hRows").innerHTML = h.rows.length ? h.rows.map(r => `<tr><td><b>${esc(r.symbol)}</b></td><td class="n">${r.qty}</td><td class="n">${r.price.toFixed(2)}</td><td class="n ${r.gain>=0?'pos':'neg'}">${r.gain>=0?"+":"−"}${egp(Math.abs(r.gain))}</td></tr>`).join("")
     : `<tr><td colspan="4" class="small">${t("no_stocks")}</td></tr>`; }
 

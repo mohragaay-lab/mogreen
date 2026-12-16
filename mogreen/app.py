@@ -502,8 +502,8 @@ class Api:
         if cached and time.time() - cached[0] < 120 and set(r["symbol"] for r in cached[1].get("rows", [])) == set(self.st["positions"]):
             c = cached[1]
             limit = self.st["settings"]["limit_egp"]
-            return self._ok(rows=c["rows"], invested=c["invested"], open_gain=c["gain"], cash=c["cash"], limit=limit,
-                            using=min(limit, c["invested"] + c["cash"]))
+            return self._ok(rows=c["rows"], invested=c["invested"], open_gain=c["gain"], cash=c["cash"],
+                            balance=c.get("balance", c["cash"]), limit=limit, using=min(limit, c["invested"] + c["cash"]))
         if self.st["status"].get("pause") == "unreachable":
             return self._err("Couldn't reach your broker.")  # the robot is already retrying; don't add to it
         try:
@@ -516,11 +516,14 @@ class Api:
                 pnl += gain
                 rows.append({"symbol": sym, "qty": p["qty"], "price": q.last, "entry": p["entry_price"],
                              "value": value, "gain": gain})
-            cash = self.broker.cash()
+            cash = self.broker.cash()  # what you can spend now (buying power)
+            balance = self.broker.cash_balance() if hasattr(self.broker, "cash_balance") else cash  # what the EFG app shows
             limit = self.st["settings"]["limit_egp"]
             using = min(limit, invested + cash)
-            self._last_holdings = (time.time(), {"invested": invested, "gain": pnl, "cash": cash, "rows": rows})
-            return self._ok(rows=rows, invested=invested, open_gain=pnl, cash=cash, limit=limit, using=using)
+            self._last_holdings = (time.time(), {"invested": invested, "gain": pnl, "cash": cash, "rows": rows,
+                                                 "balance": balance})
+            return self._ok(rows=rows, invested=invested, open_gain=pnl, cash=cash, balance=balance, limit=limit,
+                            using=using)
         except BrokerError:
             return self._err("Couldn't reach your broker.")
 

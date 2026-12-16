@@ -321,6 +321,10 @@ class Robot:
         # Our share counts can't be more than what's really in the account.
         hold = self.b.holdings()
         today = str(self.clock().date())
+        for key in [k for k in self.st["alerts"] if k.startswith("extra-")]:
+            p = self.st["positions"].get(key[6:])
+            if p is None or p.get("intraday"):
+                self.clear(key)  # nothing of ours to compare with any more
         for sym, p in list(self.st["positions"].items()):
             real = hold.get(sym)
             real_qty = real.qty if real else 0

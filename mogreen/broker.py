@@ -155,6 +155,10 @@ class EFGBroker(Broker):
         status = str(self._call(self.c.market_status)).lower()
         return "open" in status and "pre" not in status
 
+    def cash_balance(self) -> float:
+        """The account's cash balance, as the EFG app shows it."""
+        return float(self._call(self.c.portfolio).total_cash)
+
     def cash(self) -> float:
         """Money you can spend now. EGX settles T+2, so the account's cash balance still includes money
         already spent on today's buys; the buying power the broker gives for an order is the real figure."""
