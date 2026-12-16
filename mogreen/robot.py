@@ -458,7 +458,8 @@ class Robot:
         rec["filled"] = rec.get("filled", 0) + qty
         out = self.st.d.setdefault("trades_out", [])
         out.append({"uid": f"{rec['id']}-{rec['filled']}", "at": self.clock().isoformat(timespec="seconds"),
-                    "symbol": rec["symbol"], "side": rec["side"], "qty": qty, "price": round(float(price), 3)})
+                    "symbol": rec["symbol"], "side": rec["side"], "qty": qty, "price": round(float(price), 3),
+                    "reason": str(rec.get("reason") or "")[:120]})
         del out[:-500]
         sym, pos = rec["symbol"], self.st["positions"]
         if rec["side"] == "buy":
@@ -481,6 +482,8 @@ class Robot:
                 basis = p.get("cost", p["qty"] * p["entry_price"] + self.fee(p["qty"] * p["entry_price"]))
                 share = basis * qty / p["qty"] if p["qty"] else basis
                 pnl = got - share
+                if out and out[-1]["symbol"] == sym and out[-1]["side"] == "sell":
+                    out[-1]["pnl"] = round(pnl, 2)  # for the Telegram message: what this sale made or lost
                 if "cost" in p:
                     p["cost"] = round(basis - share, 2)
                 rz = self.st.d.setdefault("realized", {"date": None, "today": 0.0, "total": 0.0})

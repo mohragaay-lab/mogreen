@@ -201,7 +201,8 @@ async function status(env, req, b) {
     if (rows.length) {
       const res = await env.DB.batch(rows);
       res.forEach((r, i) => { if (r && r.meta && r.meta.changes) newTrades.push({ symbol: s(good[i].symbol, 20), side: good[i].side,
-        qty: Math.round(good[i].qty), price: good[i].price }); });
+        qty: Math.round(good[i].qty), price: good[i].price, reason: s(good[i].reason, 120),
+        pnl: Number.isFinite(Number(good[i].pnl)) ? Number(good[i].pnl) : null }); });
     }
   }
   try { await tgOnStatus(env, userId, b, prev, newTrades); } catch { /* messages must never block the report */ }

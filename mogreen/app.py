@@ -21,7 +21,7 @@ from . import system as S
 from .backtest import buy_and_hold, run as run_backtest
 from .broker import BrokerError, EFGBroker
 from .data import History, liquid_symbols
-from .messages import to_arabic
+from .messages import _reason, to_arabic
 from .system import is_intraday
 from .robot import Robot, State, now_cairo
 from .updater import Updater
@@ -620,12 +620,14 @@ class Api:
         pause = st["status"].get("pause")
         if pause and state == "running":
             state = "paused"
+        lang = "ar" if self.profile.get("lang") == "ar" else "en"
         return {"version": VERSION, "state": state, "mode": mode,
                 "system": (st["settings"]["system"] or {}).get("name"),
                 "pause": self.PAUSE_TEXT.get(pause, pause),
                 "alerts": [f"{a.get('title', '')} {a.get('text', '')}".strip() for a in st["alerts"].values()][:5],
                 "positions": len(st["positions"]), "last_check": st["status"].get("last_check"),
-                "money": self._money(), "trades": list(st.get("trades_out", []))[:200],
+                "money": self._money(), "trades": [({**t, "reason": _reason(t["reason"])} if lang == "ar" and t.get("reason") else t)
+                           for t in list(st.get("trades_out", []))[:200]],
                 "lang": "ar" if self.profile.get("lang") == "ar" else "en",
                 "alerts_full": self._alerts_full(), "holdings": self._holdings_brief()}
 
