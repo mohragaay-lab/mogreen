@@ -371,9 +371,9 @@ class DayTrader:
             return
         for o in lost:
             real = hold.get(o["symbol"])
-            if not real:
-                continue
-            qty = min(o["filled"], real.qty)
+            if not real or real.sellable <= 0:
+                continue  # gone, or already sold by hand (sold shares can still show as unsettled)
+            qty = min(o["filled"], real.qty, real.sellable)
             r.st["positions"][o["symbol"]] = {"qty": qty, "entry_price": o["price"], "entry_date": today,
                                                "intraday": True, "entry_at": o.get("sent_at")}
             r.log(f"Took back {qty} {o['symbol']} bought today; it will be sold today.")

@@ -166,8 +166,9 @@ class EFGBroker(Broker):
             unsettled = int(getattr(p, "unsettled_qty", 0) or 0)
             if getattr(p, "is_fund", False) or not p.symbol or not (p.quantity or unsettled):
                 continue
-            # Shares bought today can show only as unsettled until the trade settles.
-            qty = max(int(p.quantity or 0), unsettled)
+            # EGX settles T+2: shares bought show as unsettled until then, but are still yours (and
+            # Intraday-list stocks can be sold the same day).
+            qty = int(p.quantity or 0) + unsettled
             out[p.symbol] = Holding(p.symbol, qty, int(p.qty_valid_for_sale or 0),
                                     float(p.average_price or 0), float(p.market_price or 0),
                                     bool(getattr(p, "is_suspended", False)),

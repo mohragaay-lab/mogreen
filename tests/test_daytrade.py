@@ -207,3 +207,17 @@ def test_lost_day_trades_taken_back(day):
     assert st["positions"]["AAA"]["intraday"]
     tick(r, clock, 14, 5)
     assert [x[0] for x in b.same_day_sells] == ["AAA"]
+
+
+def test_not_taken_back_after_selling_by_hand(day):
+    from mogreen.broker import Holding
+    r, b, st, clock = day
+    candle(b, "AAA", 10, 25, 10.05)
+    tick(r, clock, 10, 31)
+    tick(r, clock, 10, 32)
+    del st["positions"]["AAA"]
+    st.d["_restored"] = None
+    q = b.hold["AAA"].qty
+    b.hold["AAA"] = Holding("AAA", q, 0, 10, 10)  # sold by hand: still shows unsettled, nothing to sell
+    tick(r, clock, 10, 40)
+    assert "AAA" not in st["positions"] and not b.same_day_sells
