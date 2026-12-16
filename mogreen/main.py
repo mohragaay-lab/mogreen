@@ -6,6 +6,7 @@ import sys
 import os
 import threading
 import time
+from pathlib import Path
 
 from .app import APP_NAME, CLOUD_URL, Api, app_dir, resource
 from .broker import EFGBroker
