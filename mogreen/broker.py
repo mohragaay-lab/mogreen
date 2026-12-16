@@ -132,6 +132,10 @@ class EFGBroker(Broker):
             return BrokerError("Your API key stopped working.", "key")
         if "for finance" in str(exc).lower() or "insufficient" in str(exc).lower():
             return BrokerError("Not enough cash in your account for this order.", "no_cash")
+        if "tick" in str(exc).lower():
+            return BrokerError(f"Price step not accepted: {exc}", "invalid")
+        if isinstance(exc, getattr(E, "BadRequest", ())):
+            return BrokerError(str(exc), "rejected")  # the broker answered: a refusal, not a lost connection
         if isinstance(exc, E.InsufficientFunds):
             return BrokerError(str(exc), "no_cash")
         if isinstance(exc, E.InvalidOrder):

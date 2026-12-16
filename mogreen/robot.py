@@ -583,15 +583,21 @@ class Robot:
         self._pace()
         rec["sent_at"] = self.clock().isoformat(timespec="seconds")
         fn = self.b.buy_limit if side == "buy" else (self.b.sell_same_day if same_day else self.b.sell_limit)
-        for attempt in (1, 2):
+        # 16 Dec: ACAMD at 1.678 was refused ("Order Price Does not Apply Tick Policy") while CRST at 1.017
+        # was fine, so some stocks use bigger price steps. On that refusal, try the next bigger step.
+        steps = [s for s in (0.005, 0.01, 0.05, 0.1) if s > (0.001 if price < 2 else 0.01) - 1e-9]
+        for attempt in range(1, len(steps) + 2):
             try:
                 rec["order_id"] = fn(sym, qty, price)
                 rec["status"] = "open"
                 self.log(f"Placed order: {side} {qty} {sym} at up to EGP {fmt_price(price)}. Waiting for it to fill.")
                 return
             except BrokerError as exc:
-                if exc.kind == "invalid" and attempt == 1:
-                    price = round_price(price, 1)  # fix the price step and try once more
+                if exc.kind == "invalid" and attempt <= len(steps):
+                    step = steps[attempt - 1]
+                    n = price / step
+                    # buys round down (never pay more than planned), sells round up (never sell for less)
+                    price = round((math.floor(n + 1e-9) if side == "buy" else math.ceil(n - 1e-9)) * step, 3)
                     rec["price"] = price
                     continue
                 if exc.kind in ("unreachable", "other", "device"):

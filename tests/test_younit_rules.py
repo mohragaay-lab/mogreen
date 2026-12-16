@@ -104,3 +104,27 @@ def test_t0_sell_executed_but_active_in_history():
     class W(H):
         average = 0  # really still waiting
     assert efg([], [W()]).order(59747784).status == "open"
+
+
+def test_bigger_price_step_tried_when_tick_policy_refuses(tmp_path):
+    """16 Dec: ACAMD buy at 1.678 refused: 'Order Price Dosenot Apply Tick Policy'."""
+    st = State(tmp_path / "s.json")
+    b = FakeBroker(cash=5000)
+    tried = []
+
+    def buy(s, q, p):
+        tried.append(p)
+        if round(p * 100) != p * 100:  # this stock only takes 0.01 steps
+            raise BrokerError("Price step not accepted: Order Price Dosenot Apply Tick Policy", "invalid")
+        return 1
+    b.buy_limit = buy
+    rb = Robot(st, b, clock=lambda: NOW, sleep=lambda s: None)
+    rb._send("buy", "ACAMD", 119, 1.678, "test")
+    assert tried == [1.678, 1.675, 1.67]
+    assert [o for o in st["orders"].values()][0]["status"] == "open"
+
+
+def test_bad_request_is_a_refusal_not_a_lost_connection():
+    from younit import exceptions as E
+    err = EFGBroker._wrap(E.BadRequest("Some other refusal") if True else None)
+    assert err.kind == "rejected"
