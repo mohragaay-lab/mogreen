@@ -456,6 +456,12 @@ class Robot:
             p = pos.get(sym)
             if p:
                 pnl = qty * (price * (1 - self.cost) - p["entry_price"] * (1 + self.cost))
+                rz = self.st.d.setdefault("realized", {"date": None, "today": 0.0, "total": 0.0})
+                today = str(self.clock().date())
+                if rz.get("date") != today:
+                    rz.update(date=today, today=0.0)
+                rz["today"] = round(rz["today"] + pnl, 2)
+                rz["total"] = round(rz.get("total", 0.0) + pnl, 2)
                 p["qty"] -= qty
                 if p["qty"] <= 0:
                     del pos[sym]

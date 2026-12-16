@@ -501,9 +501,8 @@ class Api:
         cached = self._last_holdings
         if cached and time.time() - cached[0] < 120 and set(r["symbol"] for r in cached[1].get("rows", [])) == set(self.st["positions"]):
             c = cached[1]
-            limit = self.st["settings"]["limit_egp"]
             return self._ok(rows=c["rows"], invested=c["invested"], open_gain=c["gain"], cash=c["cash"],
-                            balance=c.get("balance", c["cash"]), limit=limit, using=min(limit, c["invested"] + c["cash"]))
+                            **self._money_view(c["invested"], c["gain"]))
         if self.st["status"].get("pause") == "unreachable":
             return self._err("Couldn't reach your broker.")  # the robot is already retrying; don't add to it
         try:
@@ -516,16 +515,21 @@ class Api:
                 pnl += gain
                 rows.append({"symbol": sym, "qty": p["qty"], "price": q.last, "entry": p["entry_price"],
                              "value": value, "gain": gain})
-            cash = self.broker.cash()  # what you can spend now (buying power)
-            balance = self.broker.cash_balance() if hasattr(self.broker, "cash_balance") else cash  # what the EFG app shows
-            limit = self.st["settings"]["limit_egp"]
-            using = min(limit, invested + cash)
-            self._last_holdings = (time.time(), {"invested": invested, "gain": pnl, "cash": cash, "rows": rows,
-                                                 "balance": balance})
-            return self._ok(rows=rows, invested=invested, open_gain=pnl, cash=cash, balance=balance, limit=limit,
-                            using=using)
+            cash = self.broker.cash()  # what you can spend now (the broker's buying power)
+            self._last_holdings = (time.time(), {"invested": invested, "gain": pnl, "cash": cash, "rows": rows})
+            return self._ok(rows=rows, invested=invested, open_gain=pnl, cash=cash, **self._money_view(invested, pnl))
         except BrokerError:
             return self._err("Couldn't reach your broker.")
+
+    def _money_view(self, invested: float, open_gain: float) -> dict:
+        """Limit use = money in the robot's stocks + money waiting in its buy orders (not cash it could use).
+        Today's result = what today's sales made (after estimated fees) + the open gain on what it holds."""
+        limit = self.st["settings"]["limit_egp"]
+        pending = sum(o["qty"] * o["price"] for o in self.robot._open_records() if o["side"] == "buy")
+        rz = self.st.d.get("realized") or {}
+        closed = rz.get("today", 0.0) if rz.get("date") == str(now_cairo().date()) else 0.0
+        return {"limit": limit, "using": round(invested + pending, 2), "closed_today": round(closed, 2),
+                "today_result": round(closed + open_gain, 2), "closed_total": round(rz.get("total", 0.0), 2)}
 
     # ------------------------------------------------------------ telegram alerts
     def _tg(self, what: str) -> dict:
