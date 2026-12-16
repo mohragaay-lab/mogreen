@@ -106,6 +106,7 @@ class EFGBroker(Broker):
     """EFG Hermes One via the younit SDK. One client for the program's whole life."""
 
     name = "EFG Hermes One"
+    cash_net_of_orders = True  # cash() is the buying power, which already leaves out open buy orders
 
     def __init__(self, trading_id: str, api_key: str, paper: bool = False):
         from younit import Client

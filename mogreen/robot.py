@@ -349,6 +349,14 @@ class Robot:
                     self.alert(key, "info", f"More {sym} shares than the robot bought.",
                                "The robot only manages its own shares. The extra ones are yours.")
 
+    def _cash_held_back(self) -> float:
+        """Money for our buy orders that the broker's cash figure doesn't already leave out.
+        16 Dec: EFG's buying power already subtracts orders it has accepted; subtracting them again
+        left "not enough cash" for the 4th stock of a group."""
+        net = getattr(self.b, "cash_net_of_orders", False)
+        return sum(o["qty"] * o["price"] * (1 + self.cost) for o in self._open_records()
+                   if o["side"] == "buy" and not (net and o.get("order_id")))
+
     def _note_stuck(self, rec: dict, info) -> None:
         """An order still open 3+ minutes after it was sent: write what the broker says, once."""
         if info.status not in ("open", "partial") or rec.get("stuck_noted") or not rec.get("sent_at"):
@@ -664,7 +672,7 @@ class Robot:
             return
         cash = self.b.cash()
         reserved = sum(o["qty"] * o["price"] * (1 + self.cost) for o in self._open_records() if o["side"] == "buy")
-        free_cash = max(0.0, cash - reserved)
+        free_cash = max(0.0, cash - self._cash_held_back())
         invested = self._robot_value({})
         if invested >= limit:
             self.alert("over_limit", "amber", "Over your limit: no new buys for now.",

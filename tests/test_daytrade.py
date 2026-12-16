@@ -246,3 +246,25 @@ def test_group_finished_after_a_lost_connection(day):
     st["status"]["pause"] = None  # back online
     tick(r, clock, 10, 32)
     assert sorted(x[1] for x in b.sent if x[0] == "buy") == ["AAA", "BBB"]
+
+
+def test_fourth_stock_bought_when_cash_already_excludes_open_orders(day):
+    """16 Dec: buying power already leaves out accepted orders; subtracting them again skipped the 4th."""
+    r, b, st, clock = day
+    for sym, px in (("CCC", 5.0), ("DDD", 8.0)):
+        b.prices[sym] = Quote(sym, px, px * 0.8, px * 1.2)
+    b.same_day |= {"CCC"}
+    r.history.data["CCC"] = bars([5.0] * 60, volume=3_000_000) if hasattr(r.history, "data") else None
+    s = day_system(bar_minutes=1, hold_minutes=30, batch=True, max_trades_per_day=30)
+    s["entry"] = [{"left": {"ind": "close"}, "op": ">", "right": 0}]
+    s["sizing"].update(max_positions=3, pct_per_position=30, min_trade_egp=100)
+    st["settings"]["system"] = S.load(s)
+    st["settings"]["limit_egp"] = 1_000
+    b.auto_fill = False
+    b.cash_net_of_orders = True
+    b.cash_value = 1_000.0
+    b.cash = lambda: b.cash_value - sum(o.qty * o.price for o in b.orders.values() if o.status == "open")
+    for sym in ("AAA", "BBB", "CCC"):
+        candle(b, sym, 10, 28, b.prices[sym].last)
+    tick(r, clock, 10, 30)
+    assert len([x for x in b.sent if x[0] == "buy"]) == 3, [x["text"] for x in st["log"]]

@@ -274,7 +274,11 @@ class DayTrader:
                 break
             if not self._evaluate([sym], now).entry_now(sym):
                 continue
-            if self._buy(sym, now):
+            self._no_money = False
+            bought = self._buy(sym, now)
+            if self._no_money:
+                break  # out of money for now: don't try (and log) every other stock
+            if bought:
                 day["buys"] += 1
                 day["traded"].append(sym)
                 slots -= 1
@@ -309,13 +313,14 @@ class DayTrader:
         limit = r.st["settings"]["limit_egp"]
         cash = r.b.cash()
         reserved = sum(o["qty"] * o["price"] * (1 + r.cost) for o in r._open_records() if o["side"] == "buy")
-        free_cash = max(0.0, cash - reserved)
+        free_cash = max(0.0, cash - r._cash_held_back())
         invested = r._robot_value({})
         room = limit - invested - reserved
         per = min(limit * s["sizing"]["pct_per_position"] / 100, room)
         spend = min(per, free_cash / (1 + r.cost))
         if spend < s["sizing"]["min_trade_egp"]:
             r.log(f"Skipped {sym}: not enough cash or room under your limit.")
+            self._no_money = True
             return False
         qty = math.floor(spend / px)
         if qty <= 0:
