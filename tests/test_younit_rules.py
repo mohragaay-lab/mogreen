@@ -91,3 +91,16 @@ def test_account_registered_elsewhere_says_how_to_fix(tmp_path):
     rb = Robot(st, FakeBroker(cash=5000), clock=lambda: NOW)
     rb._handle_error(BrokerError("The user already has a device enrolled", "device"))
     assert "revoke the old PC" in st["alerts"]["device"]["text"]
+
+
+def test_t0_sell_executed_but_active_in_history():
+    """16 Dec: executed same-day sells: not in the live list, "Active" in history, with an average price."""
+    class H:
+        order_id, quantity, status, transaction_type, order_type = 59747784, 88, "Active", "Sell", "Limit"
+        reuter_id, stock_id, average, price, is_rejected = "MPCO.CA", 1397, 2.23, 2.22, False
+    i = efg([], [H()]).order(59747784)
+    assert (i.status, i.filled, i.price, i.side) == ("filled", 88, 2.23, "sell")
+
+    class W(H):
+        average = 0  # really still waiting
+    assert efg([], [W()]).order(59747784).status == "open"

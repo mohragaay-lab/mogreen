@@ -272,6 +272,10 @@ class EFGBroker(Broker):
             if int(getattr(h, "order_id", 0) or 0) == int(order_id):
                 qty = int(h.quantity or 0)
                 st = _status(h.status, qty, 0)
+                # 16 Dec: executed same-day (T+0) sells stay "Active" in the history (until settlement) but
+                # already carry their execution price in "average". A price there means it was executed.
+                if st == "open" and float(h.average or 0) > 0 and not getattr(h, "is_rejected", False):
+                    st = "filled"
                 filled = qty if st == "filled" else 0
                 side = "buy" if "buy" in str(h.transaction_type or h.order_type or "").lower() else "sell"
                 sym = str(h.reuter_id or "").split(".")[0] or self._sym(h.stock_id)
