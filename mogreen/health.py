@@ -308,6 +308,12 @@ def run(api, net: Net | None = None, now: datetime | None = None) -> list[dict]:
                          f"{sym} موقوف من البورصة", "محدش يقدر يشتري أو يبيع فيه لحد ما التداول يرجع. الروبوت بيفضل يحاول."))
                 continue
             want = p["qty"]
+            if p.get("intraday") and p.get("entry_date") == str(now.date()):
+                add(_row("stocks", "ok", f"{sym}: {want:,} shares bought today, sold today with a same-day (T+0) sell",
+                         "They show as not settled (T+2) at the broker; Intraday-list stocks can still be sold today.",
+                         f"{sym}: {want:,} سهم اتشروا النهارده، هيتباعوا النهارده ببيع نفس الجلسة (T+0)",
+                         "بيظهروا عند شركة السمسرة إنهم لسه متسوّوش (T+2)؛ أسهم قائمة نفس الجلسة ممكن تتباع النهارده."))
+                continue
             if real.sellable >= want:
                 add(_row("stocks", "ok", f"{sym}: {want:,} shares can be sold", "",
                          f"{sym}: {want:,} سهم ممكن يتباعوا", ""))
