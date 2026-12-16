@@ -25,7 +25,7 @@ from .version import VERSION
 
 REPO = "mohragaay-lab/mogreen"
 LATEST_API = f"https://api.github.com/repos/{REPO}/releases/latest"
-CHECK_EVERY = 6 * 3600
+CHECK_EVERY = 3600  # hourly, so a fix reaches you the same day
 
 
 def parse(v: str | None) -> tuple[int, ...] | None:
