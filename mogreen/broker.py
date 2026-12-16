@@ -156,6 +156,15 @@ class EFGBroker(Broker):
         return "open" in status and "pre" not in status
 
     def cash(self) -> float:
+        """Money you can spend now. EGX settles T+2, so the account's cash balance still includes money
+        already spent on today's buys; the buying power the broker gives for an order is the real figure."""
+        try:
+            bp = self._call(lambda: self.c.buying_power("COMI"))
+            if bp is not None and bp.buying_power is not None:
+                return float(bp.buying_power)
+        except BrokerError as exc:
+            if exc.kind == "unreachable":
+                raise
         return float(self._call(self.c.portfolio).total_cash)
 
     def holdings(self) -> dict[str, Holding]:
