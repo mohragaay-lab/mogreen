@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import os
 import threading
 import time
 
@@ -50,6 +51,23 @@ def set_autostart(enabled: bool = True) -> None:
 INSTANCE_PORT = 47815  # only one Mo Green at a time: a second copy shows the first one's window instead
 
 
+def screen_api(api):
+    """Only the Api's methods, for the window. pywebview walks every public attribute of the object it is
+    given, and Api's include the window itself, the broker and price data; walking those froze the window
+    at start (16 Dec: "Not Responding", Windows error 0x8001010d)."""
+    class ScreenApi:
+        pass
+
+    js = ScreenApi()
+    for name in dir(api):
+        if name.startswith("_"):
+            continue
+        attr = getattr(type(api), name, None)
+        if callable(attr) and not isinstance(attr, type):
+            setattr(js, name, getattr(api, name))
+    return js
+
+
 def claim_single_instance():
     """Return a listening socket if this is the only Mo Green running, or None if another copy is.
 
@@ -58,19 +76,66 @@ def claim_single_instance():
     """
     import socket
 
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        s.bind(("127.0.0.1", INSTANCE_PORT))
-        s.listen(4)
-        return s
-    except OSError:
-        s.close()
+    def bind():
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.bind(("127.0.0.1", INSTANCE_PORT))
+            s.listen(4)
+            return s
+        except OSError:
+            s.close()
+            return None
+
+    s = bind()
+    if s is None:
+        answer = b""
         try:
             with socket.create_connection(("127.0.0.1", INSTANCE_PORT), timeout=3) as c:
+                c.settimeout(8)
                 c.sendall(b"show")
+                answer = c.recv(16)
         except OSError:
             pass
-        return None
+        if answer.startswith(b"ok"):
+            return None  # the running copy is fine and showed its window
+        # The other copy is stuck (frozen window): close it, with its window processes, and start fresh.
+        if not close_stuck_copy():
+            return None
+        for _ in range(20):
+            s = bind()
+            if s is not None:
+                break
+            time.sleep(0.5)
+        if s is None:
+            return None
+    try:
+        (app_dir() / "running.pid").write_text(str(os.getpid()))
+    except OSError:
+        pass
+    return s
+
+
+def close_stuck_copy() -> bool:
+    """End a frozen Mo Green (only if the saved process really is Mo Green) and everything it started."""
+    import subprocess
+
+    try:
+        pid = int((app_dir() / "running.pid").read_text().strip())
+    except (OSError, ValueError):
+        return False
+    if pid == os.getpid() or sys.platform != "win32":
+        return False
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
+                             text=True, timeout=10, creationflags=flags).stdout.lower()
+        if "mogreen" not in out:
+            return False
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, timeout=15,
+                       creationflags=flags)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def bring_to_front(window) -> None:
@@ -89,7 +154,11 @@ def listen_for_show(sock, window) -> None:
                 with conn:
                     conn.settimeout(3)
                     if conn.recv(16).startswith(b"show"):
-                        bring_to_front(window)
+                        # Answer only if the window really responds, so a new copy can tell a frozen one.
+                        done = threading.Event()
+                        threading.Thread(target=lambda: (bring_to_front(window), done.set()), daemon=True).start()
+                        if done.wait(5):
+                            conn.sendall(b"ok")
             except OSError:
                 return
 
@@ -149,7 +218,7 @@ def main() -> None:
     cloud = None if "YOUR-ACCOUNT" in CLOUD_URL else Cloud(CLOUD_URL)
     api = Api(cloud=cloud, broker_factory=broker_factory)
     start_hidden = "--tray" in sys.argv
-    window = webview.create_window(APP_NAME, str(resource("ui/index.html")), js_api=api,
+    window = webview.create_window(APP_NAME, str(resource("ui/index.html")), js_api=screen_api(api),
                                    width=1100, height=760, min_size=(960, 680), hidden=start_hidden)
     api.window = window
     quit_event = threading.Event()

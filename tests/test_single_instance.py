@@ -16,7 +16,7 @@ class FakeWindow:
 
 
 def test_second_copy_shows_first_window(monkeypatch):
-    monkeypatch.setattr(M, "INSTANCE_PORT", 47999)
+    monkeypatch.setattr(M, "INSTANCE_PORT", 47933)
     first = M.claim_single_instance()
     assert first is not None
     w = FakeWindow()
@@ -28,3 +28,16 @@ def test_second_copy_shows_first_window(monkeypatch):
         time.sleep(0.05)
     assert w.shown == 1  # ...and the first window comes to the front
     first.close()
+
+
+def test_window_only_sees_api_methods(tmp_path):
+    """pywebview walks every public attribute; the window, broker and price data must not be among them."""
+    from mogreen.app import Api
+    from mogreen.main import screen_api
+    api = Api(folder=tmp_path)
+    api.window = object()
+    js = screen_api(api)
+    names = {n for n in dir(js) if not n.startswith("_")}
+    assert {"get_state", "go_live", "stop", "health_check"} <= names
+    assert not names & {"window", "broker", "history", "st", "robot", "updater", "cloud", "profile"}
+    assert all(callable(getattr(js, n)) for n in names)
