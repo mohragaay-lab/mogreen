@@ -16,7 +16,11 @@ class FakeWindow:
 
 
 def test_second_copy_shows_first_window(monkeypatch):
-    monkeypatch.setattr(M, "INSTANCE_PORT", 47933)
+    import socket
+    with socket.socket() as t:
+        t.bind(("127.0.0.1", 0))
+        free = t.getsockname()[1]
+    monkeypatch.setattr(M, "INSTANCE_PORT", free)
     first = M.claim_single_instance()
     assert first is not None
     w = FakeWindow()

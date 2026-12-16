@@ -80,6 +80,10 @@ class Broker:
         """Sell shares bought earlier in this same session (T+0)."""
         return self.sell_limit(symbol, qty, price)
 
+    def sell_next_day(self, symbol: str, qty: int, price: float) -> int:
+        """Sell shares bought at the last session, before they settle (T+1)."""
+        return self.sell_limit(symbol, qty, price)
+
     def device_status(self) -> dict | None:
         """This PC's chip and registration for real orders. None when the broker doesn't need one."""
         return None
@@ -318,6 +322,9 @@ class EFGBroker(Broker):
 
     def sell_same_day(self, symbol: str, qty: int, price: float) -> int:
         return int(self._call(self.c.sell_limit, symbol=symbol, qty=qty, price=price, settlement="t0").order_id)
+
+    def sell_next_day(self, symbol: str, qty: int, price: float) -> int:
+        return int(self._call(self.c.sell_limit, symbol=symbol, qty=qty, price=price, settlement="t1").order_id)
 
     def close(self) -> None:
         try:

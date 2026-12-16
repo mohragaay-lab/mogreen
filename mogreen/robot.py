@@ -570,7 +570,7 @@ class Robot:
         return any(o["symbol"] == sym and o["side"] == side for o in self._open_records())
 
     def _send(self, side: str, sym: str, qty: int, price: float, reason: str, same_day: bool = False,
-              intraday: bool = False) -> None:
+              intraday: bool = False, settlement: str | None = None) -> None:
         held = self.st["positions"].get(sym, {}).get("qty", 0)
         oid = str(uuid.uuid4())[:8]
         rec = {"id": oid, "side": side, "symbol": sym, "qty": qty, "price": price, "reason": reason,
@@ -582,7 +582,14 @@ class Robot:
         self.st.save()  # remember the intent before sending, in case we crash mid-send
         self._pace()
         rec["sent_at"] = self.clock().isoformat(timespec="seconds")
-        fn = self.b.buy_limit if side == "buy" else (self.b.sell_same_day if same_day else self.b.sell_limit)
+        if side == "buy":
+            fn = self.b.buy_limit
+        elif same_day:
+            fn = self.b.sell_same_day
+        elif settlement == "t1":
+            fn = self.b.sell_next_day
+        else:
+            fn = self.b.sell_limit
         # 16 Dec: ACAMD at 1.678 was refused ("Order Price Does not Apply Tick Policy") while CRST at 1.017
         # was fine, so some stocks use bigger price steps. On that refusal, try the next bigger step.
         steps = [s for s in (0.005, 0.01, 0.05, 0.1) if s > (0.001 if price < 2 else 0.01) - 1e-9]

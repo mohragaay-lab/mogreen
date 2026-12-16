@@ -58,6 +58,7 @@ INTRADAY = {
     "pick": "busiest",  # "busiest": follow the busiest first; "random": a random order among them, new each day
     "hold_minutes": None,  # sell each stock this many minutes after it was bought, whatever the price
     "batch": False,  # true: buy a new group only when everything from the last group is sold
+    "overnight": False,  # true: keep today's buys and sell them at the next session (T+1 sell); no sell-all today
 }
 BAR_SIZES = (1, 5, 10, 15, 30, 60)
 
@@ -155,6 +156,7 @@ def load(data: dict | str) -> dict:
         if d["hold_minutes"] is not None and not 1 <= int(d["hold_minutes"]) <= 240:
             raise SystemError_("Day trading: minutes to hold must be 1-240.")
         d["batch"] = bool(d["batch"])
+        d["overnight"] = bool(d.get("overnight"))
         s["max_hold_days"] = None
     return s
 
@@ -273,13 +275,14 @@ def describe(s: dict) -> dict[str, list[str]]:
         d = s["intraday"]
         out["Day trading"] = [
             f"Checks every {d['bar_minutes']}-minute candle; buys from {d['first_entry']} to {d['last_entry']}",
-            f"Sells everything still held by {d['close_all']} (same-day sell): nothing is kept overnight",
+            ("Keeps today's buys overnight and sells them at the next session (T+1 sell)" if d.get("overnight") else
+             f"Sells everything still held by {d['close_all']} (same-day sell): nothing is kept overnight"),
             f"At most {d['max_trades_per_day']} buys a day; never buys the same stock twice in a day",
             (f"Follows the {d['watch']} busiest matching stocks in a random order (new each day)" if d["pick"] == "random"
              else f"Follows the {d['watch']} busiest matching stocks")
             + f"; buys at up to {d['buy_limit_pct']:g}% above the last price",
         ]
-        if d.get("hold_minutes"):
+        if d.get("hold_minutes") and not d.get("overnight"):
             out["Day trading"].insert(1, f"Sells each stock {d['hold_minutes']} minutes after buying it, whatever the price")
         if d.get("batch"):
             out["Day trading"].insert(1, "Buys in groups: a new group only after the whole last group is sold")

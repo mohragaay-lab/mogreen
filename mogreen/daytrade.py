@@ -195,12 +195,16 @@ class DayTrader:
         held = self._intraday_positions(today)
         selling_all = r.st["status"]["state"] in ("selling_then_stop", "selling_then_switch")
         if hm >= HARD_STOP:
-            self._end_of_day(day, held)
+            if not d.get("overnight"):
+                self._end_of_day(day, held)
+            else:
+                self._cancel_buys("market closing")
             return
         # 1. Old orders: cancel buys that didn't fill in two candles; re-price urgent sells.
         self._tidy_orders(now, hm >= _hm(d["close_all"]) or selling_all)
         # 2. Sells
-        must_close = hm >= _hm(d["close_all"]) or selling_all
+        overnight = bool(d.get("overnight"))
+        must_close = (hm >= _hm(d["close_all"]) and not overnight) or selling_all
         bars_needed = bool(self.s["exit"]) and not must_close
         evaluator = None
         bar_now = self._bar_index(now)
@@ -218,7 +222,7 @@ class DayTrader:
                 why = f"stop loss ({self.s['stop_loss_pct']:g}%)"
             elif self.s.get("take_profit_pct") and q.last >= p["entry_price"] * (1 + self.s["take_profit_pct"] / 100):
                 why = f"take profit ({self.s['take_profit_pct']:g}%)"
-            elif d.get("hold_minutes") and p.get("entry_at") and \
+            elif d.get("hold_minutes") and not overnight and p.get("entry_at") and \
                     now >= datetime.fromisoformat(p["entry_at"]) + timedelta(minutes=int(d["hold_minutes"])):
                 why = f"held {d['hold_minutes']} minutes"
             elif evaluator is not None and evaluator.exit_now(sym):
@@ -400,12 +404,14 @@ class DayTrader:
                 real = r.b.holdings().get(sym)
             except BrokerError:
                 return
-            qty = min(p["qty"], real.sellable if real else 0)
-            if qty <= 0:
+            if not real:
                 continue
             q = r.b.quote(sym)
-            r._send("sell", sym, qty, max(q.min_price or 0, round_price(q.last * 0.99)),
-                    "day trade left from a previous day")
+            px = max(q.min_price or 0, round_price(q.last * 0.99))
+            if real.sellable >= p["qty"]:
+                r._send("sell", sym, p["qty"], px, "day trade left from a previous day")
+            else:  # bought at the last session, not settled yet (T+2): sell it with a T+1 sell
+                r._send("sell", sym, p["qty"], px, "bought at the last session: next-day (T+1) sell", settlement="t1")
 
     def _end_of_day(self, day: dict, held: dict) -> None:
         self._cancel_buys("market closing")

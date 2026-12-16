@@ -22,6 +22,7 @@ REASONS = [
     (r"day trading: sell everything by (?P<t>[\d:]+)", "تداول في نفس الجلسة: بيع كل حاجة قبل {t}"),
     (r"day trade left from a previous day", "صفقة يومية فضلت من يوم قبل كده"),
     (r"held (?P<m>\d+) minutes", "عدّى {m} دقيقة من الشراء"),
+    (r"bought at the last session: next-day \(T\+1\) sell", "اتشرى في الجلسة اللي فاتت: بيع اليوم التالي (T+1)"),
 ]
 
 PATTERNS = [

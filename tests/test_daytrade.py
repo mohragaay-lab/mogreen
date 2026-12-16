@@ -268,3 +268,25 @@ def test_fourth_stock_bought_when_cash_already_excludes_open_orders(day):
         candle(b, sym, 10, 28, b.prices[sym].last)
     tick(r, clock, 10, 30)
     assert len([x for x in b.sent if x[0] == "buy"]) == 3, [x["text"] for x in st["log"]]
+
+
+def test_overnight_kept_and_sold_next_day_with_t1(day):
+    from mogreen.broker import Holding
+    r, b, st, clock = day
+    s = day_system(bar_minutes=1, batch=True, overnight=True, max_trades_per_day=30)
+    s["entry"] = [{"left": {"ind": "close"}, "op": ">", "right": 0}]
+    s["stop_loss_pct"] = s["take_profit_pct"] = None
+    st["settings"]["system"] = S.load(s)
+    b.next_day_sells = []
+    b.sell_next_day = lambda sym, q, p: (b.next_day_sells.append(sym), b._place("sell", sym, q, p))[1]
+    candle(b, "AAA", 10, 28, b.prices["AAA"].last)
+    tick(r, clock, 13, 40)
+    tick(r, clock, 13, 41)
+    tick(r, clock, 14, 6)
+    tick(r, clock, 14, 13)
+    assert "AAA" in st["positions"] and not b.same_day_sells
+    q = st["positions"]["AAA"]["qty"]
+    b.hold["AAA"] = Holding("AAA", q, 0, 10, 10, unsettled=q)  # next morning: not settled (T+2)
+    clock["t"] = at(10, 5) + timedelta(days=1)
+    r.tick()
+    assert b.next_day_sells == ["AAA"]
