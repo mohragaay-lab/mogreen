@@ -712,7 +712,8 @@ class Api:
             if needs_prices and self._connect_saved() and not self.download["running"]:
                 self.start_download()
             self._safe_tick()  # sells and checks go on even while prices download
-            self._report()
+            # A trade just happened: tell Telegram/the website now, not at the next 5-minute report.
+            self._report(every=20 if self.st.d.get("trades_out") else 290)
             self.updater.check()
             self._maybe_record_intraday(now)
             if self.updater.due():
@@ -720,5 +721,12 @@ class Api:
             intraday_hours = (is_intraday(self.st["settings"]["system"]) and self.st["settings"]["running"]
                               and (10, 0) <= (now.hour, now.minute) < (14, 30))
             watchdog_disarm()
-            self._wake.wait(60 if intraday_hours or now.hour < 10 else TICK_SECONDS)
+            # Orders waiting at the broker: check every 20 s so fills show (and the next step starts) quickly.
+            waiting = self.st["settings"]["running"] and any(
+                o["status"] in ("open", "partial", "sending") for o in self.st["orders"].values())
+            if waiting and (10, 0) <= (now.hour, now.minute) < (14, 30):
+                pause = 20
+            else:
+                pause = 60 if intraday_hours or now.hour < 10 else TICK_SECONDS
+            self._wake.wait(pause)
             self._wake.clear()

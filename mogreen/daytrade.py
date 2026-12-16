@@ -232,6 +232,7 @@ class DayTrader:
 
             px = max(q.min_price or 0, round_price(q.last * (0.99 if must_close or "stop" in why else 0.995)))
             r._send("sell", sym, p["qty"], px, why, same_day=True)
+            day["filling"] = False  # selling has begun: this group is closed
         if selling_all:
             if not self._intraday_positions(today) and not any(o["side"] == "buy" for o in r._open_records()):
                 r._finish_selling()
@@ -248,8 +249,11 @@ class DayTrader:
             self._setup(day, now)
             if day["watch"] is None:
                 return
-        if d.get("batch") and (held or any(o.get("intraday") for o in r._open_records())):
+        busy = held or any(o.get("intraday") for o in r._open_records())
+        if d.get("batch") and busy and not day.get("filling"):
             return  # wait until the whole group is sold
+        if d.get("batch") and not busy:
+            day["filling"] = True  # a new group: keep buying until it's complete, even across a lost connection
         if not new_bar and not d.get("batch"):
             return
         day["last_bar"] = bar_now
@@ -259,6 +263,7 @@ class DayTrader:
         slots = int(self.s["sizing"]["max_positions"]) - len(held) - len(
             {o["symbol"] for o in r._open_records() if o["side"] == "buy"})
         if slots <= 0:
+            day["filling"] = False  # group complete
             return
         cands = [x for x in day["watch"] if x not in held and x not in day["traded"]
                  and not self._open(x, "buy") and not self._open(x, "sell")]

@@ -221,3 +221,28 @@ def test_not_taken_back_after_selling_by_hand(day):
     b.hold["AAA"] = Holding("AAA", q, 0, 10, 10)  # sold by hand: still shows unsettled, nothing to sell
     tick(r, clock, 10, 40)
     assert "AAA" not in st["positions"] and not b.same_day_sells
+
+
+def test_group_finished_after_a_lost_connection(day):
+    r, b, st, clock = day
+    s = day_system(bar_minutes=1, hold_minutes=30, batch=True, max_trades_per_day=30)
+    s["entry"] = [{"left": {"ind": "close"}, "op": ">", "right": 0}]
+    s["sizing"].update(max_positions=2, pct_per_position=20)
+    st["settings"]["system"] = S.load(s)
+    for sym in ("AAA", "BBB"):
+        candle(b, sym, 10, 28, b.prices[sym].last)
+    real = b.buy_limit
+    calls = {"n": 0}
+
+    def flaky(*a):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            from mogreen.broker import BrokerError
+            raise BrokerError("connection lost", "unreachable")
+        return real(*a)
+    b.buy_limit = flaky
+    tick(r, clock, 10, 30)  # first buy goes in, second fails: paused
+    tick(r, clock, 10, 31)
+    st["status"]["pause"] = None  # back online
+    tick(r, clock, 10, 32)
+    assert sorted(x[1] for x in b.sent if x[0] == "buy") == ["AAA", "BBB"]

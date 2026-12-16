@@ -181,7 +181,8 @@ class EFGBroker(Broker):
                 continue
             # EGX settles T+2: shares bought show as unsettled until then, but are still yours (and
             # Intraday-list stocks can be sold the same day).
-            qty = int(p.quantity or 0) + unsettled
+            # 16 Dec, real data: HRHO quantity 7, unsettled_qty 7: quantity already includes unsettled shares.
+            qty = max(int(p.quantity or 0), unsettled)
             out[p.symbol] = Holding(p.symbol, qty, int(p.qty_valid_for_sale or 0),
                                     float(p.average_price or 0), float(p.market_price or 0),
                                     bool(getattr(p, "is_suspended", False)),
@@ -208,7 +209,7 @@ class EFGBroker(Broker):
         """Today's live and recent orders (younit: list_orders is the call for order status)."""
         import time as _t
 
-        if fresh or self._rows is None or _t.monotonic() - self._rows_at > 20:
+        if fresh or self._rows is None or _t.monotonic() - self._rows_at > 10:
             self._rows = list(self._call(self.c.list_orders))
             self._rows_at = _t.monotonic()
         return self._rows
@@ -247,7 +248,8 @@ class EFGBroker(Broker):
                 break
         # Still open in the live list (or not there): the order history may already know it's done.
         # 16 Dec: same-day (T+0) sells were filled at the broker but stayed "open" in the live list.
-        if self._hist is None or _t.monotonic() - self._hist_at > 60:  # a heavy read: at most once a minute
+        # A heavy read (20 a minute allowed): at most every 15 s, so fills show within seconds of the broker.
+        if self._hist is None or _t.monotonic() - self._hist_at > 15:
             try:
                 self._hist = list(self._call(self.c.order_history))
             except BrokerError:
