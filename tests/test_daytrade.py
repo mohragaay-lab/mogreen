@@ -290,3 +290,9 @@ def test_overnight_kept_and_sold_next_day_with_t1(day):
     clock["t"] = at(10, 5) + timedelta(days=1)
     r.tick()
     assert b.next_day_sells == ["AAA"]
+
+
+def test_results_use_real_fees_and_the_minimum_per_order():
+    from mogreen.fees import fee
+    assert fee(122.85) == 2.0  # small order: the minimum
+    assert round(fee(10_000), 2) == 36.5  # 0.365%

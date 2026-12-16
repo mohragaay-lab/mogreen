@@ -50,7 +50,7 @@ def test_old_memory_file_still_loads(tmp_path):
            "orders": {}, "log": [], "alerts": {}}
     (tmp_path / "state.json").write_text(json.dumps(old))
     st = State(tmp_path / "state.json")
-    assert st["settings"]["limit_egp"] == 5000 and st["settings"]["commission_pct"] == 0.15
+    assert st["settings"]["limit_egp"] == 5000 and st["settings"]["commission_pct"] == 0.365 and st["settings"]["min_fee_egp"] == 2.0
     assert st["status"]["pause"] is None and st["status"]["fails"] == 0
     assert st["positions"]["COMI"]["qty"] == 10
 

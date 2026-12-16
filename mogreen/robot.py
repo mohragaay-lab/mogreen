@@ -25,6 +25,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .backtest import STAMP_PCT
+from .fees import FEE_PCT, MIN_FEE_EGP, fee
 from .broker import Broker, BrokerError
 from .strategy import Evaluator
 from .system import is_intraday
@@ -62,7 +63,7 @@ class State:
         self.path = Path(path)
         self.d = {
             "settings": {"limit_egp": 0.0, "system": None, "key_created": None, "running": False,
-                         "commission_pct": 0.15},
+                         "commission_pct": FEE_PCT, "min_fee_egp": MIN_FEE_EGP},
             "positions": {},  # symbol -> {qty, entry_price, entry_date}
             "orders": {},  # our id -> order record
             "plan": None,
@@ -75,6 +76,8 @@ class State:
         }
         if self.path.exists():
             saved = json.loads(self.path.read_text(encoding="utf-8"))
+            if saved.get("settings", {}).get("commission_pct") == 0.15:  # the old guess; the contract says 0.365%
+                saved["settings"]["commission_pct"] = FEE_PCT
             # Files from older versions may miss newer settings: keep the defaults for those,
             # so an update never breaks the robot's memory.
             for k, v in saved.items():
@@ -126,7 +129,12 @@ class Robot:
 
     @property
     def cost(self) -> float:
+        """Fees as a fraction, for sizing (the minimum per order is added in fee())."""
         return (self.st["settings"]["commission_pct"] + STAMP_PCT) / 100
+
+    def fee(self, value: float) -> float:
+        s = self.st["settings"]
+        return fee(value, s["commission_pct"] + STAMP_PCT, s.get("min_fee_egp", MIN_FEE_EGP))
 
     # ------------------------------------------------------------ user actions
     def start(self) -> None:
@@ -310,6 +318,8 @@ class Robot:
                 if rec["unseen"] >= 2:
                     self._close_by_holdings(rec, self.b.holdings())
                 continue
+            if getattr(info, "amount", None):
+                rec["amount"] = info.amount
             new_fill = max(0, info.filled - rec.get("filled", 0))
             if new_fill:
                 self._apply_fill(rec, new_fill, info.price or rec["price"])
@@ -458,13 +468,21 @@ class Robot:
                 p.setdefault("entry_at", rec.get("sent_at") or self.clock().isoformat(timespec="seconds"))
             total = p["qty"] + qty
             p["entry_price"] = (p["entry_price"] * p["qty"] + price * qty) / total
+            # what these shares really cost, fees included: the broker's own figure when it gave one
+            paid = rec.get("amount") if rec.get("amount") and qty == rec["qty"] else qty * price + self.fee(qty * price)
+            p["cost"] = round(p.get("cost", p["entry_price"] * p["qty"]) + paid, 2) if p["qty"] else round(paid, 2)
             p["qty"] = total
             pos[sym] = p
             self.log(f"Bought {qty} {sym} at EGP {fmt_price(price)}. Your rule: {rec.get('reason', 'buy signal')}.", "green")
         else:
             p = pos.get(sym)
             if p:
-                pnl = qty * (price * (1 - self.cost) - p["entry_price"] * (1 + self.cost))
+                got = rec.get("amount") if rec.get("amount") and qty == rec["qty"] else qty * price - self.fee(qty * price)
+                basis = p.get("cost", p["qty"] * p["entry_price"] + self.fee(p["qty"] * p["entry_price"]))
+                share = basis * qty / p["qty"] if p["qty"] else basis
+                pnl = got - share
+                if "cost" in p:
+                    p["cost"] = round(basis - share, 2)
                 rz = self.st.d.setdefault("realized", {"date": None, "today": 0.0, "total": 0.0})
                 today = str(self.clock().date())
                 if rz.get("date") != today:

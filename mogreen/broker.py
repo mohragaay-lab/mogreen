@@ -48,6 +48,7 @@ class OrderInfo:
     filled: int
     price: float | None
     status: str  # open | filled | partial | cancelled | rejected | expired | unknown
+    amount: float | None = None  # the broker's money figure for the order, fees included (history only)
 
 
 class Broker:
@@ -319,7 +320,9 @@ class EFGBroker(Broker):
                 filled = qty if st == "filled" else 0
                 side = "buy" if "buy" in str(h.transaction_type or h.order_type or "").lower() else "sell"
                 sym = str(h.reuter_id or "").split(".")[0] or self._sym(h.stock_id)
-                return OrderInfo(int(order_id), sym, side, qty, filled, h.average or h.price, st)
+                amount = float(getattr(h, "order_amount", 0) or 0) or None
+                return OrderInfo(int(order_id), sym, side, qty, filled, h.average or h.price, st,
+                                 amount if st == "filled" else None)
         return None
 
     def buy_limit(self, symbol: str, qty: int, price: float) -> int:

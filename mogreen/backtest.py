@@ -16,9 +16,10 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+from .fees import FEE_PCT, MIN_FEE_EGP, fee
 from .strategy import Evaluator
 
-STAMP_PCT = 0.05  # per side, Law 153 of 2026
+STAMP_PCT = 0.0  # stamp duty is 0% for Egyptian clients (EFG contract); it's inside the fee % if it applies
 LIMIT_LOCK = 0.19  # a move this big in a day = locked at the price limit
 
 
@@ -49,11 +50,12 @@ def run(
     data: dict[str, pd.DataFrame],
     market: pd.DataFrame | None = None,
     capital: float = 10_000.0,
-    commission_pct: float = 0.15,
+    commission_pct: float = FEE_PCT,
     start=None,
     end=None,
     limit: float | None = None,
     monthly_add: float = 0.0,
+    min_fee: float = MIN_FEE_EGP,
 ) -> Result:
     """`limit`: the most money the robot may use (default: the money put in so far).
     Pass float("inf") to let profits be reinvested, as in research.
@@ -111,10 +113,11 @@ def run(
                 events.append({"date": day, "symbol": sym, "event": "sell_stuck_limit_down"})
                 continue
             px = typical(row)
-            cash += p.qty * px * (1 - cost)
+            value, paid = p.qty * px, p.qty * p.entry_price
+            cash += value - fee(value, commission_pct, min_fee)
             trades.append({"symbol": sym, "entry_date": p.entry_date, "exit_date": day,
                            "entry": p.entry_price, "exit": px, "qty": p.qty, "reason": reason,
-                           "pnl": p.qty * (px * (1 - cost) - p.entry_price * (1 + cost))})
+                           "pnl": value - fee(value, commission_pct, min_fee) - paid - fee(paid, commission_pct, min_fee)})
             del pos[sym]
             pending_sells.pop(sym)
 
@@ -138,9 +141,11 @@ def run(
                 events.append({"date": day, "symbol": sym, "event": "skip_not_enough_cash"})
                 continue
             qty = math.floor(spend / px)
+            while qty > 0 and qty * px + fee(qty * px, commission_pct, min_fee) > cash:
+                qty -= 1
             if qty <= 0:
                 continue
-            cash -= qty * px * (1 + cost)
+            cash -= qty * px + fee(qty * px, commission_pct, min_fee)
             pos[sym] = Position(sym, qty, px, day)
         pending_buys = []
 
@@ -195,7 +200,7 @@ def run(
 
 
 def buy_and_hold(prices: pd.DataFrame, dates, capital: float, monthly_add: float = 0.0,
-                 commission_pct: float = 0.15) -> pd.Series:
+                 commission_pct: float = FEE_PCT, min_fee: float = MIN_FEE_EGP) -> pd.Series:
     """Simply buying the benchmark (e.g. the EGX30 fund) with the same money on the same days."""
     cost = (commission_pct + STAMP_PCT) / 100
     close = prices["close"].reindex(pd.DatetimeIndex(dates)).ffill()
@@ -204,9 +209,9 @@ def buy_and_hold(prices: pd.DataFrame, dates, capital: float, monthly_add: float
         month = (day.year, day.month)
         if px == px and px > 0:
             if not started:
-                units, started = capital * (1 - cost) / px, True
+                units, started = (capital - fee(capital, commission_pct, min_fee)) / px, True
             elif monthly_add > 0 and month != last_month:
-                units += monthly_add * (1 - cost) / px
+                units += (monthly_add - fee(monthly_add, commission_pct, min_fee)) / px
             out[day] = units * px
         else:
             out[day] = float("nan")

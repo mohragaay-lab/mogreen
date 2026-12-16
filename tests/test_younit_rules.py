@@ -145,3 +145,14 @@ def test_lost_answer_order_found_in_history_not_marked_failed(tmp_path):
     assert st["orders"]["a"]["order_id"] == 901
     rb._sync()
     assert st["orders"]["a"]["status"] == "filled" and st["positions"]["HRHO"]["qty"] == 7
+
+
+def test_sale_result_uses_the_brokers_own_amounts(tmp_path):
+    """16 Dec: COMI 1 share bought 123.15, sold 122.85, broker paid 120.666 after fees."""
+    st = State(tmp_path / "s.json")
+    rb = Robot(st, FakeBroker(cash=5000), clock=lambda: NOW)
+    buy = {"id": "b", "side": "buy", "symbol": "COMI", "qty": 1, "price": 123.79, "filled": 0, "amount": 125.5}
+    rb._apply_fill(buy, 1, 123.15)
+    sell = {"id": "s", "side": "sell", "symbol": "COMI", "qty": 1, "price": 122.38, "filled": 0, "amount": 120.666}
+    rb._apply_fill(sell, 1, 122.85)
+    assert round(st.d["realized"]["today"], 2) == round(120.666 - 125.5, 2)

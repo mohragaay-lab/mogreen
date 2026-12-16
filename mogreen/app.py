@@ -371,7 +371,7 @@ class Api:
             m = self.history.load(s["market_filter"]["symbol"])
             market = m if len(m) else None
         r = run_backtest(s, data, market, capital=capital, commission_pct=self.st["settings"]["commission_pct"],
-                         start=start, monthly_add=monthly)
+                         start=start, monthly_add=monthly, min_fee=self.st["settings"].get("min_fee_egp", 2.0))
         eq = r.equity
         if eq.empty:
             return self._err("No prices for that period yet. Try a later start year.")
@@ -379,7 +379,8 @@ class Api:
         for b in self.BENCHMARKS:
             px = self.history.load(b)
             if len(px) >= 200 and px.index[0] <= eq.index[0] + pd.Timedelta(days=10):
-                bench_name, bench = b, buy_and_hold(px, eq.index, capital, monthly, self.st["settings"]["commission_pct"])
+                bench_name, bench = b, buy_and_hold(px, eq.index, capital, monthly, self.st["settings"]["commission_pct"],
+                                                         self.st["settings"].get("min_fee_egp", 2.0))
                 break
         step = max(1, len(eq) // 200)
         idx = eq.index[::step].append(eq.index[-1:]).unique()
@@ -450,6 +451,22 @@ class Api:
             return self._ok(cash=self.broker.cash())
         except BrokerError:
             return self._err("Couldn't reach your broker.")
+
+    def fees(self) -> dict:
+        s = self.st["settings"]
+        return self._ok(pct=s["commission_pct"], min=s.get("min_fee_egp", 2.0))
+
+    def set_fees(self, pct: float, min_egp: float) -> dict:
+        try:
+            pct, min_egp = float(pct), float(min_egp)
+        except (TypeError, ValueError):
+            return self._err("Please enter numbers.")
+        if not (0 <= pct <= 5 and 0 <= min_egp <= 50):
+            return self._err("Fees must be 0–5% and the minimum EGP 0–50.")
+        with self.lock:
+            self.st["settings"].update(commission_pct=pct, min_fee_egp=min_egp)
+            self.st.save()
+        return self._ok()
 
     def set_limit(self, amount: float, confirm: float) -> dict:
         try:
