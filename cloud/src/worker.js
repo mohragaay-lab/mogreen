@@ -60,6 +60,11 @@ DAY TRADING: if the user wants to buy and sell inside the same session (day trad
 - first_entry/last_entry: buy window (10:00-14:10). close_all: everything still held is sold by then (<=14:10).
 - Use take_profit_pct and stop_loss_pct (small numbers like 1-3 are normal here); max_hold_days must be null.
 - Every stock is bought at most once a day; a buy that doesn't fill in two candles is cancelled.
+- Optional in "intraday": "pick":"random" (random order among the "watch" busiest, new each day; default "busiest"),
+  "hold_minutes":30 (sell each stock 30 minutes after buying, whatever the price; 1-240),
+  "batch":true (buy a new group only after the whole last group is sold).
+  To buy without a price condition use entry [{"left":{"ind":"close"},"op":">","right":0}].
+  The "watch" 30 busiest stocks are a good stand-in for the EGX30.
 - It can't be tested on past prices yet (there's no minute history), so say they should start with a small limit.`;
 
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), {

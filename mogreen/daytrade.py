@@ -171,9 +171,13 @@ class DayTrader:
             return
         ranked.sort(reverse=True)
         day["watch"] = [s for _, s in ranked[: int(self.d["watch"])]]
+        if self.d.get("pick") == "random":
+            import random
+
+            random.Random(f"{now.date()}-{len(day['watch'])}").shuffle(day["watch"])
         day["list_size"] = len(same_day)
         if day["watch"]:
-            shown = ", ".join(day["watch"][:10]) + (f" and {len(day['watch']) - 10} more" if len(day["watch"]) > 10 else "")
+            shown = ", ".join(sorted(day["watch"])[:10] if self.d.get("pick") == "random" else day["watch"][:10]) + (f" and {len(day['watch']) - 10} more" if len(day["watch"]) > 10 else "")
             r.log(f"Day trading today: following {len(day['watch'])} stocks from the Intraday list "
                   f"({len(same_day)} stocks): {shown}.")
         else:
@@ -213,6 +217,9 @@ class DayTrader:
                 why = f"stop loss ({self.s['stop_loss_pct']:g}%)"
             elif self.s.get("take_profit_pct") and q.last >= p["entry_price"] * (1 + self.s["take_profit_pct"] / 100):
                 why = f"take profit ({self.s['take_profit_pct']:g}%)"
+            elif d.get("hold_minutes") and p.get("entry_at") and \
+                    now >= datetime.fromisoformat(p["entry_at"]) + timedelta(minutes=int(d["hold_minutes"])):
+                why = f"held {d['hold_minutes']} minutes"
             elif evaluator is not None and evaluator.exit_now(sym):
                 why = "sell rule"
             if not why:
@@ -240,7 +247,9 @@ class DayTrader:
             self._setup(day, now)
             if day["watch"] is None:
                 return
-        if not new_bar:
+        if d.get("batch") and (held or any(o.get("intraday") for o in r._open_records())):
+            return  # wait until the whole group is sold
+        if not new_bar and not d.get("batch"):
             return
         day["last_bar"] = bar_now
         if day["buys"] >= int(d["max_trades_per_day"]):
@@ -254,11 +263,11 @@ class DayTrader:
                  and not self._open(x, "buy") and not self._open(x, "sell")]
         if not cands:
             return
-        ev = self._evaluate(cands, now)
-        hits = [x for x in cands if ev.entry_now(x)]  # already in rank order
-        for sym in hits:
+        for sym in cands:  # in rank order; candles are read only until the free places are filled
             if slots <= 0 or day["buys"] >= int(d["max_trades_per_day"]):
                 break
+            if not self._evaluate([sym], now).entry_now(sym):
+                continue
             if self._buy(sym, now):
                 day["buys"] += 1
                 day["traded"].append(sym)

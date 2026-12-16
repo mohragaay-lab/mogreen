@@ -21,6 +21,7 @@ REASONS = [
     (r"day-trading buy rule", "قاعدة الشراء (تداول في نفس الجلسة)"),
     (r"day trading: sell everything by (?P<t>[\d:]+)", "تداول في نفس الجلسة: بيع كل حاجة قبل {t}"),
     (r"day trade left from a previous day", "صفقة يومية فضلت من يوم قبل كده"),
+    (r"held (?P<m>\d+) minutes", "عدّى {m} دقيقة من الشراء"),
 ]
 
 PATTERNS = [

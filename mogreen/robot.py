@@ -389,6 +389,7 @@ class Robot:
             p = pos.get(sym, {"qty": 0, "entry_price": price, "entry_date": str(self.clock().date())})
             if rec.get("intraday"):
                 p["intraday"] = True
+                p.setdefault("entry_at", self.clock().isoformat(timespec="seconds"))
             total = p["qty"] + qty
             p["entry_price"] = (p["entry_price"] * p["qty"] + price * qty) / total
             p["qty"] = total

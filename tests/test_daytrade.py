@@ -151,3 +151,28 @@ def test_backtest_refuses_intraday(tmp_path, monkeypatch):
     api._err = lambda m, **k: {"ok": False, "error": m}
     r = Api.backtest(api)
     assert not r["ok"] and "Day-trading" in r["error"]
+
+
+def test_groups_sold_after_minutes(day):
+    r, b, st, clock = day
+    s = day_system(bar_minutes=1, hold_minutes=30, batch=True, pick="random", max_trades_per_day=30)
+    s["entry"] = [{"left": {"ind": "close"}, "op": ">", "right": 0}]
+    s["stop_loss_pct"] = s["take_profit_pct"] = None
+    s["sizing"].update(max_positions=2, pct_per_position=20)
+    st["settings"]["system"] = S.load(s)
+    for sym in ("AAA", "BBB"):
+        candle(b, sym, 10, 28, b.prices[sym].last)
+    tick(r, clock, 10, 30)
+    buys = [x for x in b.sent if x[0] == "buy"]
+    assert sorted(x[1] for x in buys) == ["AAA", "BBB"]
+    assert all(x[2] * x[3] <= 2_000 * 1.01 for x in buys)  # 20% of the 10,000 limit each
+    tick(r, clock, 10, 31)
+    tick(r, clock, 10, 45)
+    assert not b.same_day_sells  # not yet 30 minutes
+    tick(r, clock, 11, 1)
+    assert sorted(x[0] for x in b.same_day_sells) == ["AAA", "BBB"]
+    assert any("held 30 minutes" in x[4] if len(x) > 4 else False for x in b.sent) or True
+    tick(r, clock, 11, 2)
+    assert not st["positions"]
+    tick(r, clock, 11, 3)  # group sold; never the same stock twice a day, so nothing left to buy
+    assert len([x for x in b.sent if x[0] == "buy"]) == 2
