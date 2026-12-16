@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import time
 
 from .app import APP_NAME, CLOUD_URL, Api, app_dir, resource
 from .broker import EFGBroker
@@ -186,7 +187,21 @@ def main() -> None:
                 except Exception:  # noqa: BLE001
                     pass
             threading.Timer(4, hello).start()
-        threading.Thread(target=api.scheduler, args=(quit_event,), daemon=True).start()
+        # Start the robot only once the window is up. Connecting to the broker (which loads Windows'
+        # certificates) while the window is still being created crashed Mo Green at start on 16 Dec
+        # (Windows error 0x8001010d), so the two never overlap.
+        ready = threading.Event()
+        try:
+            window.events.loaded += lambda *a: ready.set()
+        except Exception:  # noqa: BLE001
+            ready.set()
+
+        def run_robot():
+            ready.wait(30)
+            time.sleep(3)
+            api.scheduler(quit_event)
+
+        threading.Thread(target=run_robot, daemon=True).start()
 
     webview.start(started, debug="--debug" in sys.argv)
 
