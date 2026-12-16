@@ -109,6 +109,7 @@ class Api:
         self.robot = Robot(self.st, None, self.history)
         self.lock = threading.RLock()
         self._connect_lock = threading.Lock()
+        self._wake = threading.Event()  # set to run the next check now (e.g. after Start)
         self.download = {"running": False, "done": 0, "total": 0, "error": None, "finished_on": None}
         self.draft_system = None
         self.window = None
@@ -471,6 +472,7 @@ class Api:
         self.profile["went_live"] = True
         self._save_profile()
         threading.Thread(target=self._safe_tick, daemon=True).start()
+        self._wake.set()  # recheck the pace (day trading checks every minute) at once
         self._report(every=0)
         return self._ok()
 
@@ -715,4 +717,5 @@ class Api:
             intraday_hours = (is_intraday(self.st["settings"]["system"]) and self.st["settings"]["running"]
                               and (10, 0) <= (now.hour, now.minute) < (14, 30))
             watchdog_disarm()
-            stop_event.wait(60 if intraday_hours or now.hour < 10 else TICK_SECONDS)
+            self._wake.wait(60 if intraday_hours or now.hour < 10 else TICK_SECONDS)
+            self._wake.clear()

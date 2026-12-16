@@ -115,6 +115,7 @@ def tray(window, quit_event: threading.Event, api: Api):
             ):
                 return
         quit_event.set()
+        api._wake.set()
         icon.stop()
         window.destroy()
 
@@ -164,6 +165,7 @@ def main() -> None:
     def quit_app():
         # Used by the updater: close cleanly so the new version can replace this file.
         quit_event.set()
+        api._wake.set()
         try:
             window.destroy()
         except Exception:  # noqa: BLE001
