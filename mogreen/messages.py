@@ -92,6 +92,7 @@ PATTERNS = [
     (r"Cancelled (?P<side>buy|sell) " + S + r": no new buys after (?P<t>[\d:]+)\.",
      "اتلغى أمر {side_ar} {sym}: مفيش شراء جديد بعد {t}."),
     (r"Cancelled (?P<side>buy|sell) " + S + r": market closing\.", "اتلغى أمر {side_ar} {sym}: البورصة بتقفل."),
+    (r"Took back (?P<q>\d+) " + S + r" bought today; it will be sold today\.", "رجّع {q} {sym} اتشروا النهارده؛ هيتباعوا النهارده."),
     (r"Couldn't sell " + S + r" before the close\. Will sell it at the next session\.",
      "مقدرش يبيع {sym} قبل الإقفال. هيبيعه في الجلسة الجاية."),
     (r"Skipped " + S + r": not enough cash or room under your limit\.", "اتخطى {sym}: الكاش أو المساحة تحت حدّك مش كفاية."),

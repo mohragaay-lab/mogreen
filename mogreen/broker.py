@@ -129,6 +129,8 @@ class EFGBroker(Broker):
             return exc
         if isinstance(exc, (E.AuthError, E.Unauthorized, E.Forbidden, E.TradingAuthError)):
             return BrokerError("Your API key stopped working.", "key")
+        if "for finance" in str(exc).lower() or "insufficient" in str(exc).lower():
+            return BrokerError("Not enough cash in your account for this order.", "no_cash")
         if isinstance(exc, E.InsufficientFunds):
             return BrokerError(str(exc), "no_cash")
         if isinstance(exc, E.InvalidOrder):
@@ -158,10 +160,15 @@ class EFGBroker(Broker):
 
     def holdings(self) -> dict[str, Holding]:
         out = {}
-        for p in self._call(self.c.positions):
-            if getattr(p, "is_fund", False) or not p.symbol or not p.quantity:
+        raw = self._call(self.c.positions)
+        self.last_positions_raw = raw
+        for p in raw:
+            unsettled = int(getattr(p, "unsettled_qty", 0) or 0)
+            if getattr(p, "is_fund", False) or not p.symbol or not (p.quantity or unsettled):
                 continue
-            out[p.symbol] = Holding(p.symbol, int(p.quantity), int(p.qty_valid_for_sale or 0),
+            # Shares bought today can show only as unsettled until the trade settles.
+            qty = max(int(p.quantity or 0), unsettled)
+            out[p.symbol] = Holding(p.symbol, qty, int(p.qty_valid_for_sale or 0),
                                     float(p.average_price or 0), float(p.market_price or 0),
                                     bool(getattr(p, "is_suspended", False)),
                                     int(getattr(p, "unsettled_qty", 0) or 0), int(getattr(p, "frozen_qty", 0) or 0))

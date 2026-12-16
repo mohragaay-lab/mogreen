@@ -176,3 +176,34 @@ def test_groups_sold_after_minutes(day):
     assert not st["positions"]
     tick(r, clock, 11, 3)  # group sold; never the same stock twice a day, so nothing left to buy
     assert len([x for x in b.sent if x[0] == "buy"]) == 2
+
+
+def test_shares_bought_today_not_forgotten_when_account_list_lags(day):
+    """16 Dec: the broker's account list didn't show shares bought minutes earlier; the robot dropped
+    them, never sold them, and kept buying past the limit."""
+    r, b, st, clock = day
+    real_holdings = b.holdings
+    b.holdings = lambda: {}  # account list doesn't show today's buys
+    candle(b, "AAA", 10, 25, 10.05)
+    tick(r, clock, 10, 31)
+    tick(r, clock, 10, 32)
+    tick(r, clock, 10, 33)
+    assert "AAA" in st["positions"]
+    assert not any("sold by you" in x["text"] for x in st["log"])
+    # and still sold at the close
+    b.holdings = real_holdings
+    tick(r, clock, 14, 5)
+    assert [x[0] for x in b.same_day_sells] == ["AAA"]
+
+
+def test_lost_day_trades_taken_back(day):
+    r, b, st, clock = day
+    candle(b, "AAA", 10, 25, 10.05)
+    tick(r, clock, 10, 31)
+    tick(r, clock, 10, 32)
+    del st["positions"]["AAA"]  # what the old version did
+    st.d["_restored"] = None
+    tick(r, clock, 10, 40)
+    assert st["positions"]["AAA"]["intraday"]
+    tick(r, clock, 14, 5)
+    assert [x[0] for x in b.same_day_sells] == ["AAA"]

@@ -319,9 +319,15 @@ class Robot:
                 self.log(f"{rec['side'].title()} {rec['symbol']} rejected by the broker.", "amber")
         # Our share counts can't be more than what's really in the account.
         hold = self.b.holdings()
+        today = str(self.clock().date())
         for sym, p in list(self.st["positions"].items()):
             real = hold.get(sym)
             real_qty = real.qty if real else 0
+            if p.get("entry_date") == today and real_qty < p["qty"]:
+                # Bought today: the broker's account list can lag behind the fill. Our own fill records
+                # are the truth until the next day; never "forget" shares bought minutes ago.
+                self._note_missing(sym, p, real_qty)
+                continue
             if real and real.suspended:
                 self.alert(f"susp-{sym}", "red", f"{sym} is suspended.",
                            "The robot can't sell it until trading resumes, and won't buy more.")
@@ -337,6 +343,25 @@ class Robot:
                 if key not in self.st["alerts"]:
                     self.alert(key, "info", f"More {sym} shares than the robot bought.",
                                "The robot only manages its own shares. The extra ones are yours.")
+
+    def _note_missing(self, sym: str, p: dict, real_qty: int) -> None:
+        """Write once what the broker's account list said, so a mismatch can be understood later."""
+        key = f"{self.clock().date()}-{sym}"
+        seen = self.st.d.setdefault("_missing_noted", [])
+        if key in seen:
+            return
+        seen.append(key)
+        del seen[:-50]
+        try:
+            from .app import app_dir
+
+            raw = getattr(self.b, "last_positions_raw", None) or []
+            rows = [getattr(x, "model_dump", lambda: str(x))() for x in raw]
+            with open(app_dir() / "errors.log", "a", encoding="utf-8") as f:
+                f.write(f"--- {self.clock().isoformat(timespec='seconds')} {sym}: robot holds {p['qty']} "
+                        f"(bought today), account list shows {real_qty}. Account list: {rows}\n")
+        except Exception:  # noqa: BLE001
+            pass
 
     def _resolve_unknown(self, rec: dict, hold, open_now) -> None:
         """Order sent but we never got its id (connection dropped). Never resend blindly."""

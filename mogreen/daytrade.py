@@ -191,6 +191,7 @@ class DayTrader:
         day = self._day(now)
         hm = (now.hour, now.minute)
         self._carry_over(today)
+        self._restore(today)
         held = self._intraday_positions(today)
         selling_all = r.st["status"]["state"] in ("selling_then_stop", "selling_then_switch")
         if hm >= HARD_STOP:
@@ -348,6 +349,34 @@ class DayTrader:
         for o in self.r._open_records():
             if o["side"] == "buy" and o.get("intraday") and o.get("order_id") and not o.get("cancel_sent"):
                 self._cancel(o, why)
+
+    def _restore(self, today: str) -> None:
+        """Day-trades bought today that the robot lost track of (older versions dropped shares the
+        broker's account list didn't show yet): take them back from today's filled orders, if the
+        account still has them, so they're sold today."""
+        r = self.r
+        if self.st.d.get("_restored") == today:
+            return
+        self.st.d["_restored"] = today
+        orders = [o for o in r.st["orders"].values() if o.get("date") == today and o.get("intraday")]
+        sold = {o["symbol"] for o in orders if o["side"] == "sell" and o.get("filled")}
+        lost = [o for o in orders if o["side"] == "buy" and o.get("filled") and o["symbol"] not in sold
+                and o["symbol"] not in r.st["positions"]]
+        if not lost:
+            return
+        try:
+            hold = r.b.holdings()
+        except BrokerError:
+            self.st.d["_restored"] = None
+            return
+        for o in lost:
+            real = hold.get(o["symbol"])
+            if not real:
+                continue
+            qty = min(o["filled"], real.qty)
+            r.st["positions"][o["symbol"]] = {"qty": qty, "entry_price": o["price"], "entry_date": today,
+                                               "intraday": True, "entry_at": o.get("sent_at")}
+            r.log(f"Took back {qty} {o['symbol']} bought today; it will be sold today.")
 
     def _carry_over(self, today: str) -> None:
         """A day-trade that couldn't be sold yesterday: sell it now with a normal sell."""
