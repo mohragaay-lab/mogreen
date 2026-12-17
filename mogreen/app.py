@@ -744,7 +744,12 @@ class Api:
                 liquid = sorted(liquid_symbols(have, 5_000_000),  # stocks trading ~EGP 2.5M+ a day
                                 key=lambda x: -float((have[x]["close"] * have[x]["volume"]).tail(60).mean()))
                 syms = intraday.eligible(self.broker.c, liquid)
-                intraday.record_day(self.broker.c, syms, folder, now.date())
+                saved = intraday.record_day(self.broker.c, syms, folder, now.date())
+                got = {p.stem for p in (folder / str(now.date())).glob("*.csv")}
+                with open(self.dir / "errors.log", "a", encoding="utf-8") as f:  # 17 Dec: only 13 saved, find out why
+                    f.write(f"--- {now:%Y-%m-%d %H:%M} minute prices: {len(liquid)} busy stocks, {len(syms)} on the "
+                            f"same-day list, {saved} saved now, {len(got)} in today's folder. "
+                            f"Missing: {', '.join(s for s in syms if s not in got)[:600]}\n")
             except Exception:  # noqa: BLE001  never disturb the robot
                 traceback.print_exc()
             finally:
