@@ -526,7 +526,7 @@ function renderHome(){
   const s = S.status, st = S.settings; const state = s.pause ? "paused" : (s.state==="running" ? "running" : s.state?.startsWith("selling") ? "selling" : "stopped");
   const col = {running:["var(--green-bg)","#00582C"], paused:["var(--red-bg)","#8E1D13"], stopped:["var(--soft)","#3D4A45"], selling:["var(--amber-bg)","#6B4A00"]}[state];
   $("hStatus").style.background = col[0]; $("hStatus").style.color = col[1]; $("hStatus").textContent = "● " + t(state);
-  $("hSys").innerHTML = `<b>${esc(st.system?.name||"")}</b> · ${t("gl_limit")} EGP ${egp(st.limit_egp)} · <a href="#" onclick="openInfo();return false">${t("about_sys")}</a> · <a href="#" onclick="openTg();return false">${t("tg_link")}</a> · <a href="#" onclick="openFees();return false">${t("fees_link")}</a>`;
+  $("hSys").innerHTML = `<b>${esc(st.system?.name||"")}</b> · ${t("gl_limit")} EGP ${egp(st.limit_egp)} · <a href="#" onclick="openInfo();return false">${t("about_sys")}</a> · <a href="#" onclick="openTg();return false">${t("tg_link")}</a>`;
   $("hPaper").innerHTML = S.profile?.paper ? `${t("practice_on").replace(" · ","")} · <a href="#" onclick="go('connect');return false">${t("go_real")}</a>` : "";
   $("hStop").textContent = st.running ? t("stop_btn") : t("start_btn");
   const cls = {red:"b-red", amber:"b-amber", info:"b-info"};
