@@ -59,6 +59,9 @@ INTRADAY = {
     "hold_minutes": None,  # sell each stock this many minutes after it was bought, whatever the price
     "batch": False,  # true: buy a new group only when everything from the last group is sold
     "overnight": False,  # true: keep today's buys and sell them at the next session (T+1 sell); no sell-all today
+    # stocks bought on earlier days: keep the top N by a measure, sell the rest at the start of the session.
+    # e.g. {"n": 1, "by": "avg_volume", "days": 30}; the kept ones are sold at the next session.
+    "carry_keep": None,
 }
 BAR_SIZES = (1, 5, 10, 15, 30, 60)
 
@@ -157,6 +160,12 @@ def load(data: dict | str) -> dict:
             raise SystemError_("Day trading: minutes to hold must be 1-240.")
         d["batch"] = bool(d["batch"])
         d["overnight"] = bool(d.get("overnight"))
+        ck = d.get("carry_keep")
+        if ck is not None:
+            if not isinstance(ck, dict) or ck.get("by", "avg_volume") not in ("avg_volume", "avg_value", "return_pct") \
+                    or not 0 <= int(ck.get("n", 1)) <= 20 or not 1 <= int(ck.get("days", 30)) <= 250:
+                raise SystemError_('Day trading: carry_keep must be like {"n": 1, "by": "avg_volume", "days": 30}.')
+            d["carry_keep"] = {"n": int(ck.get("n", 1)), "by": ck.get("by", "avg_volume"), "days": int(ck.get("days", 30))}
         s["max_hold_days"] = None
     return s
 
@@ -211,6 +220,7 @@ NAMES = {
     "highest_high": "highest high of the last", "lowest_low": "lowest low of the last",
     "avg_volume": "average volume of the last", "avg_value": "average traded value of the last",
     "return_pct": "% change over the last",
+    "opening_high": "high of the first", "opening_low": "low of the first",
 }
 OP_WORDS = {">": "is above", "<": "is below", ">=": "is at or above", "<=": "is at or below",
             "crosses_above": "crosses above", "crosses_below": "crosses below"}
@@ -223,7 +233,9 @@ def expr_words(e: Any, unit: str = "days") -> str:
         unit = "days"
     name = NAMES.get(e["ind"], e["ind"])
     p = e.get("period")
-    if e["ind"] in ("sma", "ema", "rsi", "atr", "adx", "plus_di", "minus_di") and p:
+    if e["ind"] in ("opening_high", "opening_low"):
+        text = f"{name} {p or 15} minutes of the session"
+    elif e["ind"] in ("sma", "ema", "rsi", "atr", "adx", "plus_di", "minus_di") and p:
         text = f"{name}{p}"
     elif p and name.endswith("last"):
         text = f"{name} {p} {unit}"
@@ -294,4 +306,9 @@ def describe(s: dict) -> dict[str, list[str]]:
             out["Day trading"].insert(1, f"Sells each stock {d['hold_minutes']} minutes after buying it, whatever the price")
         if d.get("batch"):
             out["Day trading"].insert(1, "Buys in groups: a new group only after the whole last group is sold")
+        if d.get("carry_keep"):
+            ck = d["carry_keep"]
+            by = {"avg_volume": "average volume", "avg_value": "average traded value", "return_pct": "% change"}[ck["by"]]
+            out["Day trading"].insert(0, f"First, of the stocks bought on earlier days: keeps the {ck['n']} with the highest "
+                                         f"{by} over {ck['days']} days (sold at the next session) and sells the rest")
     return out

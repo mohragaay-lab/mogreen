@@ -296,3 +296,32 @@ def test_results_use_real_fees_and_the_minimum_per_order():
     from mogreen.fees import fee
     assert fee(122.85) == 2.0  # small order: the minimum
     assert round(fee(10_000), 2) == 36.5  # 0.365%
+
+
+def test_keep_best_by_volume_sell_the_rest_then_opening_range_breakout(day):
+    from mogreen.broker import Holding
+    r, b, st, clock = day
+    s = day_system(bar_minutes=1, first_entry="10:15", hold_minutes=30, max_trades_per_day=3,
+                   carry_keep={"n": 1, "by": "avg_volume", "days": 30})
+    s["entry"] = [{"left": {"ind": "close"}, "op": ">", "right": {"ind": "opening_high", "period": 15}}]
+    s["exit"] = [{"left": {"ind": "close"}, "op": "<", "right": {"ind": "opening_low", "period": 15}}]
+    s["stop_loss_pct"] = s["take_profit_pct"] = None
+    st["settings"]["system"] = S.load(s)
+    # yesterday's day-trades kept overnight: BBB trades the most (volume 4M vs 1M)
+    for sym, q in (("AAA", 10), ("BBB", 5)):
+        st["positions"][sym] = {"qty": q, "entry_price": b.prices[sym].last, "entry_date": "2026-12-06", "intraday": True}
+        b.hold[sym] = Holding(sym, q, 0, b.prices[sym].last, b.prices[sym].last, unsettled=q)
+    b.next_day_sells = []
+    b.sell_next_day = lambda sym, q, p: (b.next_day_sells.append(sym), b._place("sell", sym, q, p))[1]
+    tick(r, clock, 10, 1)
+    assert b.next_day_sells == ["AAA"] and st["positions"]["BBB"]["kept_on"] == "2026-12-07"
+    # opening range 10:00-10:15 for AAA: high 10.2, low 9.9; a 10:16 close at 10.3 breaks out
+    b.same_day = {"AAA"}
+    b.candles["AAA"] = []
+    for m, px in ((0, 10.0), (5, 10.2), (10, 9.9), (15, 10.1), (16, 10.3)):
+        b.candles["AAA"].append((at(10, m), px, px, px, px, 1000.0))
+    b.prices["AAA"] = Quote("AAA", 10.3, 8, 12)
+    st["positions"].pop("AAA", None)
+    st.d.get("day", {}).get("traded", []).clear() if st.d.get("day") else None
+    tick(r, clock, 10, 18)
+    assert any(x[0] == "buy" and x[1] == "AAA" for x in b.sent), [x["text"] for x in st["log"]][:6]

@@ -44,6 +44,23 @@ class BarEvaluator(Evaluator):
         self._cache = {}
 
     def expr(self, df, key, e):
+        if isinstance(e, dict) and e.get("ind") in ("opening_high", "opening_low"):
+            # The session's first N minutes (10:00 to 10:00+N): known once a candle after that window is done.
+            mins = int(e.get("period") or 15)
+            idx = df.index
+            if not len(idx):
+                return pd.Series(dtype=float)
+            first = idx[0]
+            start = first.replace(hour=10, minute=0, second=0, microsecond=0)
+            end = start + timedelta(minutes=mins)
+            win = df[idx < end]
+            if not len(win) or idx[-1] < end:
+                val = float("nan")
+            else:
+                val = float(win["high"].max() if e["ind"] == "opening_high" else win["low"].min())
+            if e.get("mult") not in (None, 1):
+                val *= e["mult"]
+            return pd.Series(val, index=idx)
         if isinstance(e, dict) and e.get("tf") == "daily":
             from .indicators import compute
 
@@ -397,9 +414,12 @@ class DayTrader:
         from .robot import round_price
 
         r = self.r
+        self._choose_kept(today)
         for sym, p in list(r.st["positions"].items()):
             if not p.get("intraday") or p.get("entry_date") == today or self._open(sym, "sell"):
                 continue
+            if p.get("kept_on") == today:
+                continue  # kept today by the system's rule; sold at the next session
             try:
                 real = r.b.holdings().get(sym)
             except BrokerError:
@@ -412,6 +432,37 @@ class DayTrader:
                 r._send("sell", sym, p["qty"], px, "day trade left from a previous day")
             else:  # bought at the last session, not settled yet (T+2): sell it with a T+1 sell
                 r._send("sell", sym, p["qty"], px, "bought at the last session: next-day (T+1) sell", settlement="t1")
+
+    def _choose_kept(self, today: str) -> None:
+        """Once a day: of the stocks bought on earlier days, keep the best N by the system's measure."""
+        ck = self.d.get("carry_keep")
+        if not ck or self.st.d.get("_kept_chosen") == today:
+            return
+        r = self.r
+        old = {s: p for s, p in r.st["positions"].items()
+               if p.get("intraday") and p.get("entry_date") != today and not p.get("kept_on")}
+        self.st.d["_kept_chosen"] = today
+        if not old or r.history is None:
+            return
+        from .indicators import compute
+
+        scores = {}
+        data = r.history.load_all(list(old))
+        for sym in old:
+            df = data.get(sym)
+            df = df[df.index.date < datetime.fromisoformat(today).date()] if df is not None and len(df) else None
+            if df is not None and len(df):
+                v = compute(df, ck["by"], ck["days"]).iloc[-1]
+                scores[sym] = float(v) if v == v else 0.0
+            else:
+                scores[sym] = 0.0
+        keep = sorted(old, key=lambda s: scores[s], reverse=True)[: ck["n"]]
+        for sym in keep:
+            old[sym]["kept_on"] = today
+        word = {"avg_volume": "average volume", "avg_value": "average traded value", "return_pct": "% change"}[ck["by"]]
+        rest = [s for s in old if s not in keep]
+        r.log(f"Keeping {', '.join(keep) or 'nothing'} (highest {word} over {ck['days']} days) until the next session"
+              + (f"; selling {', '.join(rest)}." if rest else "."))
 
     def _end_of_day(self, day: dict, held: dict) -> None:
         self._cancel_buys("market closing")
