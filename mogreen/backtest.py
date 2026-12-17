@@ -85,6 +85,16 @@ def run(
         v = float(df.at[day, col])
         return v if v == v and v > 0 else None  # skip missing or bad prices
 
+    def value_px(sym, day, fallback):
+        """Price to value a held stock: today's close, else its last close before today
+        (a stock with no trade today kept its last price; valuing it at the buy price made fake drops)."""
+        px = price_on(sym, day)
+        if px is not None:
+            return px
+        s = data[sym]["close"].loc[:day].dropna()
+        s = s[s > 0]
+        return float(s.iloc[-1]) if len(s) else fallback
+
     def prev_close(sym, day):
         df = data[sym]
         i = df.index.get_indexer([day])[0]
@@ -93,7 +103,7 @@ def run(
     for day in dates:
         # 0) monthly saving: new money arrives on the month's first trading day
         if monthly_add > 0 and last_month is not None and (day.year, day.month) != last_month:
-            before = cash + sum(p.qty * (price_on(s, day) or p.entry_price) for s, p in pos.items())
+            before = cash + sum(p.qty * value_px(s, day, p.entry_price) for s, p in pos.items())
             nav = before / units if units else 1.0
             units += monthly_add / nav if nav > 0 else 0
             cash += monthly_add
@@ -122,7 +132,7 @@ def run(
             pending_sells.pop(sym)
 
         # 2) then buys
-        held_value = sum(p.qty * (price_on(s, day) or p.entry_price) for s, p in pos.items())
+        held_value = sum(p.qty * value_px(s, day, p.entry_price) for s, p in pos.items())
         budget_total = min(put_in if limit is None else limit, cash + held_value)  # limit vs money really there
         for sym, limit_px in pending_buys:
             if sym in pos or day not in data[sym].index:
@@ -177,7 +187,7 @@ def run(
             pending_buys.append((sym, price_on(sym, day) * (1 + od["buy_limit_pct_above_close"] / 100)))
             slots -= 1
 
-        held_value = sum(p.qty * (price_on(s, day) or p.entry_price) for s, p in pos.items())
+        held_value = sum(p.qty * value_px(s, day, p.entry_price) for s, p in pos.items())
         curve[day] = cash + held_value
         nav_curve[day] = curve[day] / units if units else 1.0
         put_curve[day] = put_in

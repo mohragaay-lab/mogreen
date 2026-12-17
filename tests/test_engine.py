@@ -63,3 +63,18 @@ def test_illiquid_stocks_never_bought():
     data = {f"S{i}": fake(i, 0.002, volume=10) for i in range(5)}  # tiny traded value
     r = B.run(s, data, None, capital=10_000)
     assert r.stats["trades"] == 0
+
+def test_day_without_trades_keeps_last_price_not_buy_price():
+    """17 Dec research: a held stock with no trade on a day was valued at its buy price,
+    so a stock that had doubled made the account look like it crashed for a day."""
+    df = fake(3, 0.004, n=400)
+    s = load("trend_follower.json")
+    s["exit"], s["market_filter"], s["stop_loss_pct"], s["take_profit_pct"], s["max_hold_days"] = [], None, None, None, None
+    s["entry"] = [{"left": {"ind": "close"}, "op": ">", "right": 0}]
+    s["universe"]["min_history_days"] = 1
+    other = fake(4, 0.0, n=400)  # keeps the calendar going on the missing day
+    gap = df.index[300]
+    r = B.run(s, {"A": df.drop(index=gap), "B": other}, None, capital=10_000)
+    eq = r.equity
+    jump = (eq / eq.shift(1) - 1).loc[gap]
+    assert abs(jump) < 0.05
