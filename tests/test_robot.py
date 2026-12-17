@@ -325,7 +325,9 @@ def test_market_closed_does_nothing(setup):
     r, b, st, clock = setup()
     b.open = False
     run_at(r, clock, 10, 35)
-    assert not b.sent and st["status"]["market"] == "closed"
+    assert not b.sent and "market" not in st["alerts"]  # one odd answer: no "closed" note yet
+    run_at(r, clock, 10, 36)
+    assert not b.sent and st["status"]["market"] == "closed" and "market" in st["alerts"]
 
 
 def test_weekend_does_nothing(setup):

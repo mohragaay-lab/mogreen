@@ -100,9 +100,23 @@ def test_intraday_recorder(tmp_path):
     assert intraday.eligible(C(), ["ETEL", "HRHO", "COMI"]) == ["ETEL", "COMI"]
     assert intraday.due(datetime(2026, 12, 13, 14, 45), tmp_path)
     assert not intraday.due(datetime(2026, 12, 13, 12, 0), tmp_path)
-    assert intraday.record_day(C(), ["COMI"], tmp_path, date(2026, 12, 13)) == 1
+    assert intraday.record_day(C(), ["COMI"], tmp_path, date(2026, 12, 13), sleep=lambda s: None) == 1
     assert not intraday.due(datetime(2026, 12, 13, 15, 0), tmp_path)
     assert intraday.days_recorded(tmp_path) == 1
+
+
+def test_intraday_recorder_retries_a_slow_stock(tmp_path):
+    from datetime import date, datetime
+    from types import SimpleNamespace as NS
+    from mogreen import intraday
+    calls = []
+    class C:
+        def today_candles(self, sym, minutes=1, timeout=8):
+            calls.append(sym)
+            if sym == "SLOW" and calls.count("SLOW") == 1:
+                raise TimeoutError("slow")
+            return [NS(timestamp=datetime(2026, 12, 13, 10, 1), open=1, high=2, low=1, close=1.5, volume=100)]
+    assert intraday.record_day(C(), ["SLOW", "COMI"], tmp_path, date(2026, 12, 13), sleep=lambda s: None) == 2
 
 
 def test_empty_price_file_is_ignored(tmp_path):

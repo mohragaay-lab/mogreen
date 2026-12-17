@@ -100,8 +100,8 @@ def compute(df: pd.DataFrame, ind: str, period: int | None = None) -> pd.Series:
     p = period
     if ind in ("close", "open", "high", "low", "volume"):
         return df[ind].astype(float)
-    if ind in ("opening_high", "opening_low"):  # only meaningful on today's candles (see daytrade.BarEvaluator)
-        return df["high" if ind == "opening_high" else "low"].astype(float)
+    if ind in ("opening_high", "opening_low", "opening_volume"):  # meaningful on today's candles (daytrade.BarEvaluator)
+        return df[{"opening_high": "high", "opening_low": "low", "opening_volume": "volume"}[ind]].astype(float)
     if ind == "value":  # traded value in EGP for the day
         return df["close"] * df["volume"]
     if ind == "sma":
@@ -142,4 +142,5 @@ INDICATORS = [
     "adx", "plus_di", "minus_di", "psar", "macd", "macd_signal", "highest_close",
     "lowest_close", "highest_high", "lowest_low", "avg_volume", "avg_value", "return_pct",
     "opening_high", "opening_low",  # day trading: high / low of the session's first N minutes ("period")
+    "opening_volume",  # day trading: shares traded in the session's first N minutes ("stocks in play" filter)
 ]

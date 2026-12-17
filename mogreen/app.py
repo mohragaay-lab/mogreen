@@ -23,7 +23,7 @@ from .broker import BrokerError, EFGBroker
 from .data import History, liquid_symbols
 from .messages import _reason, to_arabic
 from .system import is_intraday
-from .robot import Robot, State, now_cairo
+from .robot import Robot, State, is_trading_day, now_cairo
 from .updater import Updater
 from . import intraday
 
@@ -143,7 +143,8 @@ class Api:
             self.robot.b = self.broker
             self.history.client = self.broker.c if hasattr(self.broker, "c") else None
             return True
-        except BrokerError:
+        except BrokerError as exc:
+            self._connect_error = exc
             return False
         finally:
             self._connect_lock.release()
@@ -674,14 +675,37 @@ class Api:
         threading.Thread(target=send, daemon=True).start()
 
     # ------------------------------------------------------------ scheduler
+    RELOGIN_EVERY = 300  # seconds between fresh logins while the broker refuses the current one
+
+    def _maybe_relogin(self) -> None:
+        """The broker refused Mo Green's login (e.g. the account logged in on the broker's app): retrying
+        with the same login never works, so start a fresh one, at most every 5 minutes."""
+        s = self.st["status"]
+        if not (s.get("needs_login") and s.get("pause") == "unreachable" and self.broker is not None):
+            return
+        if time.time() - getattr(self, "_last_relogin", 0.0) < self.RELOGIN_EVERY:
+            return
+        self._last_relogin = time.time()
+        self.broker = None
+        self.robot.log("Logging in to your broker again.")
+
     def _safe_tick(self) -> None:
         with self.lock:
             try:
-                if self._connect_saved():
-                    self.robot.tick()
-                    if "crash" in self.st["alerts"]:
-                        self.robot.clear("crash")
+                self._maybe_relogin()
+                if not self._connect_saved():
+                    err = getattr(self, "_connect_error", None)
+                    now = now_cairo()
+                    in_hours = is_trading_day(now.date()) and (10, 0) <= (now.hour, now.minute) < (14, 30)
+                    if err is not None and self.st["settings"]["running"] and in_hours:
+                        self._connect_error = None
+                        self.robot._handle_error(err)  # show the failed try (and its time) on screen
                         self.st.save()
+                    return
+                self.robot.tick()
+                if "crash" in self.st["alerts"]:
+                    self.robot.clear("crash")
+                    self.st.save()
             except Exception as exc:  # noqa: BLE001  the robot must keep running, but never silently
                 self._record_crash(exc)
 
@@ -717,7 +741,7 @@ class Api:
         def work():
             try:
                 have = self.history.load_all([p.stem for p in self.history.folder.glob("*.csv") if not p.stem.startswith("_")])
-                liquid = sorted(liquid_symbols(have, 40_000_000),
+                liquid = sorted(liquid_symbols(have, 5_000_000),  # stocks trading ~EGP 2.5M+ a day
                                 key=lambda x: -float((have[x]["close"] * have[x]["volume"]).tail(60).mean()))
                 syms = intraday.eligible(self.broker.c, liquid)
                 intraday.record_day(self.broker.c, syms, folder, now.date())

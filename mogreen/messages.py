@@ -105,8 +105,9 @@ PATTERNS = [
     (r"Skipped " + S + r": not enough cash or room under your limit\.", "اتخطى {sym}: الكاش أو المساحة تحت حدّك مش كفاية."),
     (r"No new buys until it's back\. It keeps trying to sell\. Last try (?P<t>\d\d:\d\d); it tries again every 5 minutes\.",
      "مفيش شراء جديد لحد ما يرجع. بيفضل يحاول يبيع. آخر محاولة {t}؛ بيحاول تاني كل 5 دقايق."),
-    (r"The broker's security gateway is refusing requests from this PC\. Turn off any VPN, or try another internet connection \(your phone's hotspot\)\. If it keeps happening, send support@younit\.io the support ID(?P<sid>[ 0-9]*)\. Last try (?P<t>\d\d:\d\d); it tries again every 5 minutes\.",
-     "بوابة الأمان بتاعة شركة السمسرة رافضة الطلبات من الجهاز ده. اقفل أي VPN، أو جرّب إنترنت تاني (هوت سبوت الموبايل). لو فضلت المشكلة، ابعت لـ support@younit.io رقم الدعم{sid}. آخر محاولة {t}؛ بيحاول تاني كل 5 دقايق."),
+    (r"Your broker stopped accepting Mo Green's login\. This usually means the same account logged in on another device \(your broker's app or website\): only one login can be active at a time\. Close the broker's app or website; Mo Green logs in again by itself(?: \(support ID (?P<sid>[0-9]+)\))?\. Last try (?P<t>\d\d:\d\d); it tries again every 5 minutes\.",
+     "شركة السمسرة بطّلت تقبل دخول Mo Green. ده غالبًا معناه إن نفس الحساب اتفتح على جهاز تاني (تطبيق أو موقع شركة السمسرة): مسموح بدخول واحد بس في نفس الوقت. اقفل التطبيق أو الموقع؛ Mo Green هيدخل تاني لوحده{sid}. آخر محاولة {t}؛ بيحاول تاني كل 5 دقايق."),
+    (r"Logging in to your broker again\.", "بيدخل على حساب شركة السمسرة تاني."),
     (r"Your account is registered on another PC\.", "حسابك متسجّل على جهاز تاني."),
     (r"EFG allows orders from one PC per account\. On the EFG Hermes ONE website: Account → Trading → Younit API Key → enrolled devices, revoke the old PC\. The next order registers this one\.",
      "EFG بتسمح بالأوامر من جهاز واحد لكل حساب. على موقع EFG Hermes ONE: الحساب ← التداول ← Younit API Key ← الأجهزة المسجّلة، الغي الجهاز القديم. أول أمر جاي هيسجّل الجهاز ده."),
@@ -164,6 +165,8 @@ def to_arabic(text: str) -> str:
                 g["side_ar"] = "شراء" if g["side"].lower() == "buy" else "بيع"
             if "r" in g:
                 g["r"] = _reason(g["r"])
+            if "sid" in g:
+                g["sid"] = f" (رقم الدعم {g['sid']})" if g["sid"] else ""
             if "g" in g:
                 g["g"] = g["g"].replace("EGP ", "") + " جنيه"
             return ar.format(**g)

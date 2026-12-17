@@ -65,7 +65,7 @@ const T = {
     egp: "EGP",
     // A problem appears / is solved. By alert key (prefix): what's happening, what I'm doing, what you can do.
     problem: {
-      unreachable: (a) => `🔴 <b>I can't reach your broker right now.</b>\nI've paused new buys to be safe, and I'm trying again every few minutes by myself. Your stocks and money are safe at EFG.${/vpn|gateway|security/i.test(a.text) ? "\nTip: the broker's security system is refusing this PC. If a VPN is on, turn it off, or try another internet connection." : ""}\nNothing for you to do unless this lasts more than half an hour.`,
+      unreachable: (a) => `🔴 <b>I can't reach your broker right now.</b>\nI've paused new buys to be safe, and I'm trying again every few minutes by myself. Your stocks and money are safe with your broker.${/another device|login/i.test(a.text) ? "\nThis usually happens when your account logs in on your broker's app or website: only one login can be active at a time. Close the app or website and I'll log in again by myself." : ""}\nNothing for you to do unless this lasts more than half an hour.`,
       key: (a) => /expires in/i.test(a.title) ? `🟠 <b>Your API key expires soon.</b>\n${esc(a.title)} Renew it on younit.io and paste it in Mo Green (Update key). It takes a minute, and I'll keep running meanwhile.` : `🔴 <b>Your API key stopped working</b>, so I've paused.\nMake a new key on younit.io and paste it in Mo Green (Update key). I'll carry on as soon as it's in.`,
       device: (a) => `🔴 <b>EFG needs to confirm this PC before I can trade.</b>\n${esc(a.text)}`,
       susp: (a) => `🔴 <b>${esc(a.title.replace(/ is suspended\.?$/, ""))} is suspended by the exchange.</b>\nNo one can buy or sell it until trading resumes. I'll keep trying to sell it and won't buy more.`,
@@ -107,7 +107,7 @@ const T = {
     problems: "محتاج تبص عليه", mode_practice: " (فلوس تجربة)", unknown: "لسه موصلنيش تقرير من جهازك. افتح Mo Green وهيبعت خلال دقايق.",
     egp: "جنيه",
     problem: {
-      unreachable: (a) => `🔴 <b>مش قادر أوصل لشركة السمسرة دلوقتي.</b>\nوقفت الشراء الجديد احتياطي، وبحاول تاني لوحدي كل كام دقيقة. أسهمك وفلوسك في أمان عند EFG.${/vpn|gateway|security/i.test(a.text) ? "\nنصيحة: نظام الأمان عند شركة السمسرة رافض الجهاز ده. لو في VPN شغّال اقفله، أو جرّب إنترنت تاني." : ""}\nمش محتاج تعمل حاجة إلا لو ده طوّل أكتر من نص ساعة.`,
+      unreachable: (a) => `🔴 <b>مش قادر أوصل لشركة السمسرة دلوقتي.</b>\nوقفت الشراء الجديد احتياطي، وبحاول تاني لوحدي كل كام دقيقة. أسهمك وفلوسك في أمان عند شركة السمسرة.${/another device|login/i.test(a.text) ? "\nده غالبًا بيحصل لما حسابك يتفتح على تطبيق أو موقع شركة السمسرة: مسموح بدخول واحد بس في نفس الوقت. اقفل التطبيق أو الموقع وأنا هدخل تاني لوحدي." : ""}\nمش محتاج تعمل حاجة إلا لو ده طوّل أكتر من نص ساعة.`,
       key: (a) => /expires in/i.test(a.title) ? "🟠 <b>مفتاح الـ API هيخلص قريب.</b>\nجدّده من younit.io والصقه في Mo Green (حدّث المفتاح). بياخد دقيقة، وأنا هفضل شغّال لحد ما تعمل كده." : "🔴 <b>مفتاح الـ API وقف</b>، فوقفت مؤقتاً.\nاعمل مفتاح جديد من younit.io والصقه في Mo Green (حدّث المفتاح). هكمّل أول ما يتحط.",
       device: (a) => `🔴 <b>EFG محتاجة تأكّد الجهاز ده قبل ما أقدر أتداول.</b>\n${esc(a.text)}`,
       susp: (a) => `🔴 <b>${esc(a.title.replace(/ is suspended\.?$/, ""))} موقوف من البورصة.</b>\nمحدش يقدر يبيع أو يشتري فيه لحد ما التداول يرجع. هفضل أحاول أبيعه ومش هشتري منه تاني.`,

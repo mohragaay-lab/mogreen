@@ -9,12 +9,14 @@ Reading the trade tape doesn't count toward the broker's rate limits.
 
 from __future__ import annotations
 
+import time
 from datetime import date, datetime, time as dtime
 from pathlib import Path
 
 import pandas as pd
 
-MAX_SYMBOLS = 60
+MAX_SYMBOLS = 250  # 17 Dec: record the whole Intraday list, not just the 2-3 busiest stocks
+PACE_SECONDS = 1.5  # gentle on the broker even though the trade tape isn't rate-limited
 
 
 def due(now: datetime, folder: Path) -> bool:
@@ -29,14 +31,22 @@ def eligible(client, liquid: list[str]) -> list[str]:
     return [s for s in liquid if s in same_day][:MAX_SYMBOLS]
 
 
-def record_day(client, symbols: list[str], folder: Path, day: date) -> int:
+def record_day(client, symbols: list[str], folder: Path, day: date, sleep=time.sleep) -> int:
     out = Path(folder) / str(day)
     out.mkdir(parents=True, exist_ok=True)
     saved = 0
     for sym in symbols:
-        try:
-            candles = client.today_candles(sym, minutes=1, timeout=8)
-        except Exception:  # noqa: BLE001  one stock failing shouldn't stop the rest
+        if (out / f"{sym}.csv").exists():
+            continue  # already saved earlier today (Mo Green was closed half-way)
+        candles = None
+        for _ in range(2):  # one retry: a slow answer shouldn't lose the stock for the day
+            try:
+                candles = client.today_candles(sym, minutes=1, timeout=15)
+                break
+            except Exception:  # noqa: BLE001  one stock failing shouldn't stop the rest
+                sleep(PACE_SECONDS)
+        sleep(PACE_SECONDS)
+        if not candles:
             continue
         rows = [{"time": c.timestamp, "open": c.open, "high": c.high, "low": c.low, "close": c.close,
                  "volume": c.volume} for c in candles if c.timestamp and c.close]

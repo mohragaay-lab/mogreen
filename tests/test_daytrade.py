@@ -325,3 +325,18 @@ def test_keep_best_by_volume_sell_the_rest_then_opening_range_breakout(day):
     st.d.get("day", {}).get("traded", []).clear() if st.d.get("day") else None
     tick(r, clock, 10, 18)
     assert any(x[0] == "buy" and x[1] == "AAA" for x in b.sent), [x["text"] for x in st["log"]][:6]
+
+
+def test_opening_volume_known_after_the_window():
+    """17 Dec: 'stocks in play' filter = volume of the session's first N minutes."""
+    import pandas as pd
+    from datetime import datetime
+    from mogreen.daytrade import BarEvaluator
+    idx = pd.date_range("2026-12-14 10:00", periods=20, freq="1min")
+    bars = pd.DataFrame({"open": 10.0, "high": 10.5, "low": 9.5, "close": 10.0, "volume": 100.0}, index=idx)
+    s = {"entry": [], "exit": []}
+    ev = BarEvaluator(s, {"X": bars}, {})
+    v = ev.expr(bars, "X", {"ind": "opening_volume", "period": 15})
+    assert float(v.iloc[-1]) == 1500.0
+    early = ev.expr(bars.iloc[:10], "X", {"ind": "opening_volume", "period": 15})
+    assert early.isna().all()

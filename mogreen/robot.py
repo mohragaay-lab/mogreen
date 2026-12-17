@@ -211,10 +211,15 @@ class Robot:
             return
         try:
             if not self.b.market_open():
-                st["status"]["market"] = "closed"
-                self.alert("market", "info", "Market closed today.")
+                # 17 Dec: one odd answer during a broker problem showed "Market closed today" for a moment.
+                # Believe "closed" in market hours only when two checks in a row say so.
+                self._closed_reads = getattr(self, "_closed_reads", 0) + 1
+                if self._closed_reads >= 2:
+                    st["status"]["market"] = "closed"
+                    self.alert("market", "info", "Market closed today.")
                 st.save()
                 return
+            self._closed_reads = 0
             st["status"]["market"] = "open"
             self.clear("market")
             self._sync()
@@ -259,11 +264,16 @@ class Robot:
             s["fails"] += 1
             text = "No new buys until it's back. It keeps trying to sell."
             msg = str(exc)
-            if "gateway" in msg.lower() or "support id" in msg.lower():
+            if "gateway" in msg.lower() or "support id" in msg.lower() or "request rejected" in msg.lower():
+                # 17 Dec: the broker allows one login per account. Logging in on the broker's app or website
+                # ends Mo Green's login and every request is refused until Mo Green logs in again.
                 sid = re.search(r"support id[^0-9]*([0-9]{6,})", msg, re.I)
-                text = ("The broker's security gateway is refusing requests from this PC. Turn off any VPN, or "
-                        "try another internet connection (your phone's hotspot). If it keeps happening, send "
-                        f"support@younit.io the support ID{' ' + sid.group(1) if sid else ''}.")
+                self.st["status"]["needs_login"] = True
+                self._note_requests(msg)
+                text = ("Your broker stopped accepting Mo Green's login. This usually means the same account "
+                        "logged in on another device (your broker's app or website): only one login can be "
+                        "active at a time. Close the broker's app or website; Mo Green logs in again by itself"
+                        + (f" (support ID {sid.group(1)})" if sid else "") + ".")
             if s["fails"] >= 2:
                 last = self.clock().strftime("%H:%M")
                 if s["pause"] != "unreachable":
@@ -278,6 +288,7 @@ class Robot:
 
     def _connected_ok(self) -> None:
         s = self.st["status"]
+        s.pop("needs_login", None)
         if s["pause"] == "unreachable":
             self.log(f"Back online (offline since {s['offline_since']}). Checked your positions.")
             self.clear("unreachable")
@@ -387,6 +398,18 @@ class Robot:
                 f.write(f"--- {self.clock().isoformat(timespec='seconds')} order {rec['order_id']} {rec['side']} "
                         f"{rec['qty']} {rec['symbol']} still open after 3 min. Broker says: {raw}\n")
         except Exception:  # noqa: BLE001
+            pass
+
+    def _note_requests(self, msg: str) -> None:
+        """When the broker refuses Mo Green, write how many requests it sent in the last minute."""
+        try:
+            from .app import app_dir
+
+            counts = self.b.recent_calls(60) if hasattr(self.b, "recent_calls") else {}
+            with open(app_dir() / "errors.log", "a", encoding="utf-8") as f:
+                f.write(f"--- {self.clock().isoformat(timespec='seconds')} broker refused: {msg[:200]}\n"
+                        f"requests in the last minute: {sum(counts.values())} {counts}\n")
+        except Exception:  # noqa: BLE001  logging must never stop the robot
             pass
 
     def _note_missing(self, sym: str, p: dict, real_qty: int) -> None:

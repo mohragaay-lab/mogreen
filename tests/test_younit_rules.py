@@ -83,7 +83,9 @@ def test_gateway_block_explains_what_to_do_and_shows_last_try(tmp_path):
     assert "unreachable" not in st["alerts"]  # one failure: no alarm
     rb._handle_error(err)
     a = st["alerts"]["unreachable"]
-    assert "VPN" in a["text"] and "5763572776439183621" in a["text"] and "Last try 11:00" in a["text"]
+    assert "another device" in a["text"] and "VPN" not in a["text"]
+    assert "5763572776439183621" in a["text"] and "Last try 11:00" in a["text"]
+    assert st["status"]["needs_login"] is True  # 17 Dec: the broker allows one login; Mo Green must log in again
 
 
 def test_account_registered_elsewhere_says_how_to_fix(tmp_path):

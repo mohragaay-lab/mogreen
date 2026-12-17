@@ -64,6 +64,10 @@ DAY TRADING: if the user wants to buy and sell inside the same session (day trad
 - To use daily prices inside a rule add "tf":"daily": {"ind":"close","tf":"daily"} = yesterday's close,
   {"ind":"high","tf":"daily"} = yesterday's high, {"ind":"sma","period":20,"tf":"daily"} = 20-day average.
   e.g. "breaks above yesterday's high" = {"left":{"ind":"close"},"op":">","right":{"ind":"high","tf":"daily"}}
+- Opening range: {"ind":"opening_high","period":15} / {"ind":"opening_low","period":15} = high / low of the session's
+  first 15 minutes; {"ind":"opening_volume","period":15} = shares traded in those minutes (known once they end).
+  "Stocks in play" (unusually busy this morning, about 2-3x a normal start) =
+  {"left":{"ind":"opening_volume","period":15},"op":">","right":{"ind":"avg_volume","period":20,"tf":"daily","mult":0.15}}
 - Only stocks on the exchange's live Intraday (T+0) list are traded; it follows the "watch" busiest of them
   (or the top by rank_by, set rank_by null for busiest). universe min_history_days can be 30.
 - first_entry/last_entry: buy window (10:00-14:10). close_all: everything still held is sold by then (<=14:10).

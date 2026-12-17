@@ -221,6 +221,7 @@ NAMES = {
     "avg_volume": "average volume of the last", "avg_value": "average traded value of the last",
     "return_pct": "% change over the last",
     "opening_high": "high of the first", "opening_low": "low of the first",
+    "opening_volume": "volume traded in the first",
 }
 OP_WORDS = {">": "is above", "<": "is below", ">=": "is at or above", "<=": "is at or below",
             "crosses_above": "crosses above", "crosses_below": "crosses below"}
@@ -233,7 +234,7 @@ def expr_words(e: Any, unit: str = "days") -> str:
         unit = "days"
     name = NAMES.get(e["ind"], e["ind"])
     p = e.get("period")
-    if e["ind"] in ("opening_high", "opening_low"):
+    if e["ind"] in ("opening_high", "opening_low", "opening_volume"):
         text = f"{name} {p or 15} minutes of the session"
     elif e["ind"] in ("sma", "ema", "rsi", "atr", "adx", "plus_di", "minus_di") and p:
         text = f"{name}{p}"

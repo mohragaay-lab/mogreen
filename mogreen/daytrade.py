@@ -44,7 +44,7 @@ class BarEvaluator(Evaluator):
         self._cache = {}
 
     def expr(self, df, key, e):
-        if isinstance(e, dict) and e.get("ind") in ("opening_high", "opening_low"):
+        if isinstance(e, dict) and e.get("ind") in ("opening_high", "opening_low", "opening_volume"):
             # The session's first N minutes (10:00 to 10:00+N): known once a candle after that window is done.
             mins = int(e.get("period") or 15)
             idx = df.index
@@ -57,7 +57,8 @@ class BarEvaluator(Evaluator):
             if not len(win) or idx[-1] < end:
                 val = float("nan")
             else:
-                val = float(win["high"].max() if e["ind"] == "opening_high" else win["low"].min())
+                val = float(win["high"].max() if e["ind"] == "opening_high" else
+                            win["volume"].sum() if e["ind"] == "opening_volume" else win["low"].min())
             if e.get("mult") not in (None, 1):
                 val *= e["mult"]
             return pd.Series(val, index=idx)

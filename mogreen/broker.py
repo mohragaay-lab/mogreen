@@ -156,10 +156,26 @@ class EFGBroker(Broker):
         return BrokerError(f"{type(exc).__name__}: {exc}")
 
     def _call(self, fn, *a, **k):
+        import collections
+        import time as _t
+
+        calls = self.__dict__.setdefault("_calls", collections.deque(maxlen=2000))
+        calls.append((_t.time(), getattr(fn, "__name__", "call")))
         try:
             return fn(*a, **k)
         except Exception as exc:  # noqa: BLE001
             raise self._wrap(exc) from exc
+
+    def recent_calls(self, seconds: float = 60.0) -> dict[str, int]:
+        """How many requests of each kind Mo Green sent in the last `seconds` (for the log)."""
+        import time as _t
+
+        since = _t.time() - seconds
+        out: dict[str, int] = {}
+        for t, name in list(self.__dict__.get("_calls", [])):
+            if t >= since:
+                out[name] = out.get(name, 0) + 1
+        return out
 
     def market_open(self) -> bool:
         status = str(self._call(self.c.market_status)).lower()
