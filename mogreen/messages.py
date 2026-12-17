@@ -83,6 +83,8 @@ PATTERNS = [
     (r"Day trading today: no stock on the Intraday list passes your rules\.",
      "تداول في نفس الجلسة النهارده: مفيش سهم في القائمة بيعدّي قواعدك."),
     (r"Day trading: your market filter says no buys today\.", "تداول في نفس الجلسة: فلتر السوق بتاعك بيقول مفيش شراء النهارده."),
+    (r"Money limit is now EGP (?P<n>[\d,]+) \(profit added\)\.", "حد الفلوس بقى {n} جنيه (اتضاف المكسب)."),
+    (r"Money limit is now EGP (?P<n>[\d,]+) \(loss taken off\)\.", "حد الفلوس بقى {n} جنيه (اتخصمت الخسارة)."),
     (r"Keeping (?P<keep>.+?) \(highest (?P<by>average volume|average traded value|% change) over (?P<d>\d+) days\) until the next session; selling (?P<rest>.+)\.",
      "هحتفظ بـ {keep} (الأعلى في {by} آخر {d} يوم) للجلسة الجاية؛ وهبيع {rest}."),
     (r"Keeping (?P<keep>.+?) \(highest (?P<by>average volume|average traded value|% change) over (?P<d>\d+) days\) until the next session\.",

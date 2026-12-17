@@ -63,7 +63,8 @@ class State:
         self.path = Path(path)
         self.d = {
             "settings": {"limit_egp": 0.0, "system": None, "key_created": None, "running": False,
-                         "commission_pct": FEE_PCT, "min_fee_egp": MIN_FEE_EGP},
+                         "commission_pct": FEE_PCT, "min_fee_egp": MIN_FEE_EGP,
+                         "limit_follows_results": True},  # each sale's real profit/loss (after fees) moves the limit
             "positions": {},  # symbol -> {qty, entry_price, entry_date}
             "orders": {},  # our id -> order record
             "plan": None,
@@ -494,12 +495,19 @@ class Robot:
                     rz.update(date=today, today=0.0)
                 rz["today"] = round(rz["today"] + pnl, 2)
                 rz["total"] = round(rz.get("total", 0.0) + pnl, 2)
+                if self.st["settings"].get("limit_follows_results", True) and abs(pnl) >= 0.01:
+                    # Profit is added to the money limit and losses taken off it, as real cash after fees.
+                    old_limit = self.st["settings"]["limit_egp"]
+                    self.st["settings"]["limit_egp"] = round(max(0.0, old_limit + pnl), 2)
                 p["qty"] -= qty
                 if p["qty"] <= 0:
                     del pos[sym]
                 sign = "+" if pnl >= 0 else "−"
                 self.log(f"Sold {qty} {sym} at EGP {fmt_price(price)}, {sign}EGP {abs(pnl):,.0f}. "
                          f"Your rule: {rec.get('reason', 'sell signal')}.", "green" if pnl >= 0 else "red")
+                if self.st["settings"].get("limit_follows_results", True) and abs(pnl) >= 0.01:
+                    self.log(f"Money limit is now EGP {self.st['settings']['limit_egp']:,.0f} "
+                             f"({'profit added' if pnl >= 0 else 'loss taken off'}).")
             self.clear(f"stuck-{sym}")
 
     # ------------------------------------------------------------ the day's plan

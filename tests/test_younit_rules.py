@@ -156,3 +156,15 @@ def test_sale_result_uses_the_brokers_own_amounts(tmp_path):
     sell = {"id": "s", "side": "sell", "symbol": "COMI", "qty": 1, "price": 122.38, "filled": 0, "amount": 120.666}
     rb._apply_fill(sell, 1, 122.85)
     assert round(st.d["realized"]["today"], 2) == round(120.666 - 125.5, 2)
+
+
+def test_limit_follows_real_profit_and_loss(tmp_path):
+    st = State(tmp_path / "s.json")
+    st["settings"]["limit_egp"] = 1000.0
+    rb = Robot(st, FakeBroker(cash=5000), clock=lambda: NOW)
+    rb._apply_fill({"id": "b", "side": "buy", "symbol": "COMI", "qty": 1, "price": 100, "filled": 0, "amount": 102.0}, 1, 100)
+    rb._apply_fill({"id": "s", "side": "sell", "symbol": "COMI", "qty": 1, "price": 120, "filled": 0, "amount": 118.0}, 1, 120)
+    assert st["settings"]["limit_egp"] == 1016.0  # +16 real profit after fees
+    rb._apply_fill({"id": "b2", "side": "buy", "symbol": "COMI", "qty": 1, "price": 100, "filled": 0, "amount": 102.0}, 1, 100)
+    rb._apply_fill({"id": "s2", "side": "sell", "symbol": "COMI", "qty": 1, "price": 90, "filled": 0, "amount": 88.0}, 1, 90)
+    assert st["settings"]["limit_egp"] == 1002.0  # −14 real loss
