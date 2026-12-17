@@ -34,6 +34,7 @@ PATTERNS = [
     (r"Robot was offline (?P<a>[\d:]+)–(?P<b>[\d:]+)\. Checking your positions now\.",
      "الروبوت كان مقفول من {a} لـ {b}. بيراجع أسهمك دلوقتي."),
     (r"Market closed today\.", "البورصة مقفولة النهارده."),
+    (r"Trading has ended for today\.", "التداول خلص النهارده."),
     (r"Your API key stopped working\.", "مفتاح الـ API وقف."),
     (r"Make a new key on younit\.io and paste it here\. Nothing trades until then\.",
      "اعمل مفتاح جديد على younit.io والصقه هنا. مفيش تداول لحد ما تعمل كده."),

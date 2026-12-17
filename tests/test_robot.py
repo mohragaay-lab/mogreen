@@ -385,3 +385,12 @@ def test_state_survives_restart(setup, tmp_path):
     run_at(r, clock, 10, 45)
     st2 = State(tmp_path / "state.json")
     assert st2["positions"]["AAA"]["qty"] == st["positions"]["AAA"]["qty"]
+
+
+def test_closing_session_says_trading_ended_not_closed_today(setup):
+    """17 Dec 14:15: the closing session showed 'Market closed today.' although the market had opened."""
+    r, b, st, clock = setup()
+    b.open = False
+    run_at(r, clock, 14, 15)
+    run_at(r, clock, 14, 16)
+    assert st["alerts"]["market"]["title"] == "Trading has ended for today."

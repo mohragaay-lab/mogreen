@@ -216,7 +216,8 @@ class Robot:
                 self._closed_reads = getattr(self, "_closed_reads", 0) + 1
                 if self._closed_reads >= 2:
                     st["status"]["market"] = "closed"
-                    self.alert("market", "info", "Market closed today.")
+                    late = (now.hour, now.minute) >= (14, 0)  # closing session: the market did open today
+                    self.alert("market", "info", "Trading has ended for today." if late else "Market closed today.")
                 st.save()
                 return
             self._closed_reads = 0
