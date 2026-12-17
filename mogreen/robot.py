@@ -204,6 +204,8 @@ class Robot:
         if not demo and (not is_trading_day(now.date()) or (now.hour, now.minute) < (10, 0)
                          or (now.hour, now.minute) >= (14, 30)):
             st["status"]["market"] = "closed"
+            if (now.hour, now.minute) < (10, 0):
+                self.clear("market")  # a new day: yesterday's "market closed" note no longer applies
             st.save()
             return
         try:

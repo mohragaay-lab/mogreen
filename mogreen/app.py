@@ -441,6 +441,7 @@ class Api:
         test = getattr(self, "_draft_test", None) if getattr(self, "_draft_test_for", None) == id(self.draft_system) else None
         self.profile["last_test"] = test if test else None
         self._save_profile()
+        threading.Thread(target=lambda: self._report(every=0), daemon=True).start()  # Telegram/website: new system now
         return self._ok()
 
     # ------------------------------------------------------------ money & running
