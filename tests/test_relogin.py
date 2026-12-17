@@ -57,3 +57,11 @@ def test_failed_login_shows_on_screen_in_market_hours(tmp_path, monkeypatch):
     api._safe_tick()
     assert "unreachable" in api.st["alerts"]
     assert "another device" in api.st["alerts"]["unreachable"]["text"]
+
+
+def test_any_money_limit_above_zero(tmp_path, monkeypatch):
+    """17 Dec: after a EGP 83 loss MO couldn't set EGP 917: the old EGP 1,000 minimum blocked it."""
+    api = make(tmp_path, monkeypatch, lambda *a, **k: FakeBroker(cash=5000))
+    assert api.set_limit(917, 917)["ok"]
+    assert api.st["settings"]["limit_egp"] == 917
+    assert not api.set_limit(0, 0)["ok"]

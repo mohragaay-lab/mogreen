@@ -477,8 +477,8 @@ class Api:
             return self._err("Type the amount as a number, like 10000.")
         if amount != confirm:
             return self._err("The two amounts don't match. Type the same amount twice.")
-        if amount < 1000:
-            return self._err("The smallest limit is EGP 1,000.")
+        if amount <= 0:  # no minimum: the amount is the user's choice (and the limit follows results anyway)
+            return self._err("Type an amount above zero.")
         self.robot.set_limit(amount)
         return self._ok()
 
