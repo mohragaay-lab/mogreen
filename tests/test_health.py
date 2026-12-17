@@ -213,3 +213,15 @@ def test_day_trading_rows(api):
     rows = check(api)
     assert levels(rows)["Day trading: following 2 stocks"] == "ok"
     assert health.summary(rows)["level"] == "ok", [r["title"]["en"] for r in rows if r["level"] != "ok"]
+
+
+def test_stock_kept_by_the_system_is_not_a_warning(api):
+    """17 Dec: ACAMD kept by the 'keep the best' rule showed 'only 0 of 119 can be sold now' as a warning."""
+    today = str(MONDAY_11.date())
+    api.st["positions"] = {"ACAMD": {"qty": 119, "entry_price": 1.67, "entry_date": "2026-12-06",
+                                     "intraday": True, "kept_on": today}}
+    api.fake.hold = {"ACAMD": Holding("ACAMD", 119, 0, 1.67, 1.67, unsettled=119)}
+    rows = check(api)
+    r = next(r for r in rows if r["area"] == "stocks" and "ACAMD" in r["title"]["en"])
+    assert r["level"] == "ok" and "kept by your system" in r["title"]["en"]
+    assert "next session" in r["text"]["en"]

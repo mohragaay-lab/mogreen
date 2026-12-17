@@ -10,7 +10,7 @@ from __future__ import annotations
 import socket
 import urllib.error
 import urllib.request
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
 from .broker import BrokerError
@@ -45,6 +45,9 @@ class Net:
             return parsedate_to_datetime(d) if d else None
         except (TypeError, ValueError):
             return None
+
+
+AR_DAYS = ["الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت", "الحد"]
 
 
 def _row(area, level, en_title, en_text, ar_title, ar_text) -> dict:
@@ -313,6 +316,18 @@ def run(api, net: Net | None = None, now: datetime | None = None) -> list[dict]:
                          "They show as not settled (T+2) at the broker; Intraday-list stocks can still be sold today.",
                          f"{sym}: {want:,} سهم اتشروا النهارده، هيتباعوا النهارده ببيع نفس الجلسة (T+0)",
                          "بيظهروا عند شركة السمسرة إنهم لسه متسوّوش (T+2)؛ أسهم قائمة نفس الجلسة ممكن تتباع النهارده."))
+                continue
+            if p.get("intraday") and p.get("kept_on") == str(now.date()):
+                # Kept on purpose by the system's "keep the best" rule: not a problem, even if not settled yet.
+                nxt = now.date() + timedelta(days=1)
+                while not is_trading_day(nxt):
+                    nxt += timedelta(days=1)
+                day_en, day_ar = nxt.strftime("%A %d %b"), AR_DAYS[nxt.weekday()] + nxt.strftime(" %d/%m")
+                add(_row("stocks", "ok", f"{sym}: {want:,} shares kept by your system's rule until the next session",
+                         f"Your system keeps it today and sells it at the next session ({day_en}). "
+                         "Nothing to do.",
+                         f"{sym}: {want:,} سهم نظامك محتفظ بيهم لحد الجلسة الجاية",
+                         f"نظامك محتفظ بيه النهارده وهيبيعه في الجلسة الجاية ({day_ar}). مفيش حاجة مطلوبة منك."))
                 continue
             if real.sellable >= want:
                 add(_row("stocks", "ok", f"{sym}: {want:,} shares can be sold", "",
