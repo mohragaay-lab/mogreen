@@ -9,3 +9,4 @@ cloud/.wrangler/
 cloud/node_modules/
 dist/
 publish-log.txt
+node_modules/

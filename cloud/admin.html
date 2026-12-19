@@ -68,6 +68,19 @@ h2{font-size:18px;margin:28px 0 10px}
 td.n,th.n{text-align:right}
 #panel th,#panel td{padding:8px 6px;font-size:13px}
 .buy{color:var(--g2);font-weight:600}.sell{color:var(--red);font-weight:600}
+.mon{background:#fff;border:1px solid var(--line);border-radius:20px;padding:20px 22px;margin-top:16px;display:flex;flex-direction:column;gap:14px}
+.mon .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+@media (max-width:760px){.mon .grid{grid-template-columns:repeat(2,1fr)}}
+.mon b{display:block;font-size:24px;line-height:1.2}
+.mon .lab{color:var(--mute);font-size:13px}
+.tgbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px}
+.lvl{display:inline-block;width:9px;height:9px;border-radius:5px;margin-right:6px;vertical-align:middle}
+.lvl.red{background:var(--red)}.lvl.amber{background:#F29A1F}
+.openb{background:#FDE7E8;color:var(--red);border-radius:10px;padding:1px 8px;font-size:12px;font-weight:700}
+td.wrap{white-space:normal;min-width:260px}
+dialog{border:1px solid var(--line);border-radius:16px;padding:20px;max-width:min(900px,95vw);width:900px}
+dialog::backdrop{background:rgba(11,18,21,.35)}
+pre.crash{background:#0B1215;color:#E6EEEA;border-radius:10px;padding:14px;overflow:auto;max-height:60vh;font:12px/1.45 Consolas,monospace;white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -98,6 +111,7 @@ td.n,th.n{text-align:right}
 </div></header>
 <main class="wrap">
   <section class="sum" id="sum" aria-label="Totals"></section>
+  <section class="mon" id="mon" aria-label="Today"></section>
   <div class="tiles" id="tiles"></div>
   <div class="bar"><input id="q" type="search" placeholder="Search name, email or mobile" aria-label="Search users"><span class="muted" id="count"></span></div>
   <div class="card"><table>
@@ -105,11 +119,13 @@ td.n,th.n{text-align:right}
     <tbody id="rows"></tbody>
   </table></div>
   <div id="unknownWrap"></div>
+  <div id="monLists"></div>
   <p class="note" style="margin:24px 0">Programs report every 5 minutes while open: robot state, practice or real, system, version, alerts, money limit, invested value and each trade. API keys never come here. "Invested" uses live prices when the client's home screen was open in the last 30 minutes, otherwise the buy price. "Offline?" = robot was running but hasn't reported for 15+ minutes.</p>
 </main>
 </div>
 
 <aside id="panel" aria-label="User details"></aside>
+<dialog id="dlg" aria-label="Details"><div id="dlgBody"></div><button class="btn2" id="dlgClose" style="margin-top:12px">Close</button></dialog>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -214,6 +230,7 @@ async function load() {
   const j = await call("/api/admin/users");
   if (!j.ok) return;
   DATA = j; render();
+  loadMon().catch(() => {});
   if (OPEN) openUser(OPEN, true);
 }
 
@@ -242,6 +259,8 @@ async function openUser(id, quiet) {
       <span>AI builds today</span><span>${u.builds_today}</span>
     </div>
     ${u.alerts ? `<div class="box" style="border-color:#F3B8BB;background:#FFF7F7"><h3>Alerts on their screen</h3><div>${esc(u.alerts)}</div></div>` : ""}
+    <div class="box"><h3>Problems</h3>${(u.problems || []).length ? (u.problems || []).slice(0, 15).map((p) => `<div class="ev"><span class="muted">${esc(hm(p.started_at))}</span><span><span class="lvl ${esc(p.level)}"></span>${esc(p.title)} · ${p.ended_at ? "lasted " + lasted(p.started_at, p.ended_at) : '<span class="openb">open</span>'}</span></div>`).join("") : '<div class="note">No problems recorded.</div>'}
+      ${(u.crashes || []).length ? `<h3 style="margin-top:6px">Crash reports</h3>` + u.crashes.slice(0, 10).map((x) => `<div class="ev" style="cursor:pointer" data-c="${x.id}"><span class="muted">${esc(hm(x.at))}</span><span>${KIND[x.kind] || esc(x.kind)}: <code>${esc(x.summary)}</code></span></div>`).join("") : ""}</div>
     <div class="box"><h3>Can't sign in?</h3>
       <div class="note">Passwords are stored scrambled: nobody can read them. Reset gives a temporary password to tell the user by phone. They sign in with it on "I have an account".</div>
       <div id="tempOut"></div>
@@ -256,6 +275,7 @@ async function openUser(id, quiet) {
       </tbody></table></div>` : '<div class="note">No trades yet.</div>'}</div>
     <div class="box"><h3>History</h3>${(u.events || []).map((e) => `<div class="ev"><span class="muted">${esc(e.at.slice(0, 16).replace("T", " "))}</span><span class="k-${esc(e.kind)}">${esc(e.text)}</span></div>`).join("") || '<div class="note">Nothing yet.</div>'}</div>`;
   p.classList.add("open");
+  p.querySelectorAll(".ev[data-c]").forEach((el) => { el.onclick = () => openCrash(Number(el.dataset.c)); });
   $("close").onclick = () => { p.classList.remove("open"); OPEN = null; };
   $("reset").onclick = async () => {
     if (!confirm(`Reset the password for ${u.email}? Their old password stops working.`)) return;
@@ -270,6 +290,83 @@ async function openUser(id, quiet) {
   if (!quiet) $("close").focus();
 }
 
+
+// ------------------------------------------------------------ monitoring (problems, crashes, today)
+let MON = null;
+const KIND = { crash: "Error", hang: "Freeze", fatal: "Crash", startup: "Crash at start" };
+function hm(iso) { return iso ? new Date(iso).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "—"; }
+function lasted(a, b) {
+  const m = Math.max(0, Math.round(((b ? new Date(b) : new Date()) - new Date(a)) / 60000));
+  return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min";
+}
+async function loadMon() {
+  const j = await call("/api/admin/monitor");
+  if (!j.ok) { $("mon").innerHTML = `<div class="note">Monitoring will show here after the server update.</div>`; return; }
+  MON = j; renderMon();
+}
+function renderMon() {
+  const t = MON.today, c = t.clients, r = t.trades.real;
+  const red = t.problems.filter((p) => p.level === "red");
+  const openN = red.filter((p) => !p.ended_at).length;
+  const tg = !MON.tg_ready ? `<span class="muted">Telegram isn't set up on the server.</span>`
+    : MON.admin_tg ? `<span>🔔 Admin alerts go to your Telegram.</span><button class="btn2" id="tgTest">Send test</button><button class="btn2" id="tgOff">Stop</button>`
+    : `<span class="muted">Get clients' serious problems, offline PCs, crash reports and a daily summary on Telegram.</span><button class="btn" id="tgOn">Send admin alerts to Telegram</button>`;
+  $("mon").innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
+      <strong style="font-size:17px">Today${t.trading_day ? "" : " (no market today)"}</strong>
+      <button class="btn2" id="sumPrev">Preview daily summary</button></div>
+    <div class="grid">
+      <div><b>${c.live_real}</b><span class="lab">Live with real money</span></div>
+      <div><b>${c.live_practice}</b><span class="lab">Live in practice</span></div>
+      <div><b style="color:${c.paused ? "var(--red)" : "inherit"}">${c.paused}</b><span class="lab">Paused</span></div>
+      <div><b style="color:${c.offline ? "var(--amber)" : "inherit"}">${c.offline}</b><span class="lab">Offline (robot was on)</span></div>
+      <div><b>${r.n}</b><span class="lab">Real trades · EGP ${money(r.value)}</span></div>
+      <div><b style="color:${r.pnl < 0 ? "var(--red)" : "var(--g2)"}">${r.n ? (r.pnl >= 0 ? "+" : "−") + money(Math.abs(r.pnl)) : "—"}</b><span class="lab">Real result today (EGP, after fees)</span></div>
+      <div><b style="color:${openN ? "var(--red)" : "inherit"}">${red.length}</b><span class="lab">Problems today · ${openN} open</span></div>
+      <div><b>${t.crashes.length}</b><span class="lab">Crash reports today</span></div>
+    </div>
+    <div class="tgbar">${tg}<span id="tgOut"></span></div>`;
+  const on = $("tgOn"), test = $("tgTest"), off = $("tgOff");
+  if (on) on.onclick = async () => {
+    const j = await call("/api/admin/tg_link");
+    if (!j.ok) { $("tgOut").innerHTML = `<span class="err">${esc(j.error)}</span>`; return; }
+    window.open(j.url, "_blank");
+    $("tgOut").innerHTML = `<span class="note">Press Start in Telegram, then <a href="#" id="tgRe">refresh</a>. Link: <a href="${esc(j.url)}" target="_blank">${esc(j.url)}</a></span>`;
+    $("tgRe").onclick = (e) => { e.preventDefault(); loadMon(); };
+  };
+  if (test) test.onclick = async () => { const j = await call("/api/admin/tg_test"); $("tgOut").innerHTML = j.ok ? '<span class="note">Sent.</span>' : `<span class="err">${esc(j.error)}</span>`; };
+  if (off) off.onclick = async () => { if (confirm("Stop admin alerts on Telegram?")) { await call("/api/admin/tg_unlink"); loadMon(); } };
+  $("sumPrev").onclick = async () => {
+    const j = await call("/api/admin/summary");
+    $("dlgBody").innerHTML = `<h2 style="margin-top:0">Daily summary (as it would be sent now)</h2><div class="answer">${(j.text || j.error || "").replace(/<(?!\/?(b|code)>)[^>]*>/g, "")}</div>`;
+    $("dlg").showModal();
+  };
+  const probs = MON.problems || [], cr = MON.crashes || [];
+  $("monLists").innerHTML = `<h2>Problems, last 7 days</h2>
+    <p class="note">Red = robot stopped or can't trade; amber = needs a look. "Offline" = the robot was on but the PC stopped reporting in market hours. You get a Telegram message for red problems (once per client and kind every 2 hours) and when they're solved.</p>
+    <div class="card"><table><thead><tr><th>Client</th><th>Problem</th><th>Started</th><th>Lasted</th><th>Version</th></tr></thead><tbody>
+    ${probs.map((p) => `<tr data-u="${p.user_id}" tabindex="0"><td><b>${esc(p.name)}</b></td><td class="wrap"><span class="lvl ${esc(p.level)}"></span>${esc(p.title)}${p.ended_at ? "" : ' <span class="openb">open</span>'}</td>
+      <td>${hm(p.started_at)}</td><td>${lasted(p.started_at, p.ended_at)}</td><td>${esc(p.version || "—")}</td></tr>`).join("")
+      || '<tr><td colspan="5" class="muted">No problems in the last 7 days.</td></tr>'}</tbody></table></div>
+    <h2>Crash reports, last 7 days</h2>
+    <p class="note">Sent by Mo Green itself when it hits an error, freezes for over 3 minutes, or crashes. Keys, tokens and passwords are removed on the PC before sending.</p>
+    <div class="card"><table><thead><tr><th>When</th><th>Client</th><th>What</th><th>Details</th><th>Version</th></tr></thead><tbody>
+    ${cr.map((x) => `<tr data-c="${x.id}" tabindex="0"><td>${hm(x.at)}</td><td><b>${esc(x.name || "?")}</b></td><td>${KIND[x.kind] || esc(x.kind)}</td><td class="wrap"><code>${esc(x.summary)}</code></td><td>${esc(x.version || "—")}</td></tr>`).join("")
+      || '<tr><td colspan="5" class="muted">No crash reports in the last 7 days. 👍</td></tr>'}</tbody></table></div>`;
+  $("monLists").querySelectorAll("tr[data-u]").forEach((tr) => { tr.onclick = () => openUser(Number(tr.dataset.u)); tr.onkeydown = (e) => { if (e.key === "Enter") openUser(Number(tr.dataset.u)); }; });
+  $("monLists").querySelectorAll("tr[data-c]").forEach((tr) => { tr.onclick = () => openCrash(Number(tr.dataset.c)); tr.onkeydown = (e) => { if (e.key === "Enter") openCrash(Number(tr.dataset.c)); }; });
+}
+async function openCrash(id) {
+  const j = await call("/api/admin/crash", { id });
+  if (!j.ok) return;
+  const x = j.crash;
+  $("dlgBody").innerHTML = `<h2 style="margin-top:0">${KIND[x.kind] || esc(x.kind)} · ${esc(x.name || "?")} · v${esc(x.version || "?")}</h2>
+    <div class="muted">${hm(x.at)} · ${esc(x.email || "")}</div><p><code>${esc(x.summary)}</code></p><pre class="crash">${esc(x.text)}</pre>
+    <button class="btn2" id="copyCrash">Copy report</button>`;
+  $("copyCrash").onclick = async () => { try { await navigator.clipboard.writeText(`${x.summary}\n\n${x.text}`); $("copyCrash").textContent = "Copied"; } catch { } };
+  $("dlg").showModal();
+}
+$("dlgClose").onclick = () => $("dlg").close();
+
 function signOut(msg) {
   PW = ""; sessionStorage.removeItem("mg_admin");
   $("app").hidden = true; $("panel").classList.remove("open"); $("login").hidden = false;
@@ -278,7 +375,7 @@ function signOut(msg) {
 async function signIn() {
   PW = $("pw").value; $("lerr").textContent = "";
   try { const j = await call("/api/admin/users"); if (!j.ok) { $("lerr").textContent = j.error; return; }
-    sessionStorage.setItem("mg_admin", PW); $("login").hidden = true; $("app").hidden = false; DATA = j; render();
+    sessionStorage.setItem("mg_admin", PW); $("login").hidden = true; $("app").hidden = false; DATA = j; render(); loadMon().catch(() => {});
   } catch {}
 }
 $("go").onclick = signIn;

@@ -4,6 +4,8 @@
 //
 // Secrets (set by "Setup Telegram"): TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME, TG_WEBHOOK_SECRET.
 
+import { adminTgClaim } from "./monitor.js";
+
 const OFFLINE_AFTER_MIN = 15;
 const DAILY_AT = [14, 45]; // Cairo time, after the robot's last orders (14:15) and cancels (14:20)
 const RUNNING = new Set(["running", "paused", "selling", "selling_then_stop", "selling_then_switch"]);
@@ -174,6 +176,7 @@ export async function tgWebhook(env, req) {
   const [cmd, arg] = msg.text.trim().split(/\s+/, 2);
   if (cmd === "/start") {
     if (!arg) { await tgSend(env, chatId, L(lang).start_help); return new Response("ok"); }
+    if (arg.startsWith("adm_")) { await adminTgClaim(env, chatId, arg.slice(4)); return new Response("ok"); }
     const c = await env.DB.prepare("SELECT user_id, created_at FROM tg_codes WHERE code = ?").bind(arg).first();
     if (!c || Date.now() - Date.parse(c.created_at) > 3600e3) { await tgSend(env, chatId, L(lang).bad_code); return new Response("ok"); }
     await env.DB.prepare("DELETE FROM tg_codes WHERE code = ?").bind(arg).run();

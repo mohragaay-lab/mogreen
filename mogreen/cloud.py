@@ -68,6 +68,10 @@ class Cloud:
         """Tell the admin dashboard how the robot is doing: state, money and trades (never the API key)."""
         return self._post("/api/status", body, token, timeout=15, quiet=True)
 
+    def crash(self, token, body):
+        """Send a crash, freeze or fatal-error report (secrets already removed) to the admin."""
+        return self._post("/api/crash", body, token, timeout=15, quiet=True)
+
     def telegram(self, token, what):
         """Telegram alerts: link (returns the t.me link), info, test or unlink."""
         return self._post(f"/api/telegram/{what}", {}, token, timeout=20)

@@ -22,8 +22,15 @@ jobs:
           pip install -r requirements.txt pyinstaller pytest
       - name: Test
         run: python -m pytest -q tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Check the server code builds
         run: npx --yes esbuild cloud/src/worker.js --bundle --format=esm --outfile=worker-check.js --log-level=error
+      - name: Test the server's admin monitoring
+        run: |
+          npm install --no-save esbuild
+          node cloud/test/monitor.test.mjs
       - name: Stamp version
         shell: bash
         run: echo 'VERSION = "1.0.${{ github.run_number }}"' > mogreen/version.py

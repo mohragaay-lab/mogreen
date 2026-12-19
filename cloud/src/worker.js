@@ -1,6 +1,7 @@
 import { SITE } from "./site.js";
 import { SITE_EN } from "./site_en.js";
 import { ADMIN_PAGE } from "./admin_page.js";
+import { adminCrash, adminMonitor, adminTgLink, adminTgTest, adminTgUnlink, crashReport, dailySummary, monitorCron, monitorOnStatus, userProblems } from "./monitor.js";
 import { tgCron, tgInfo, tgLink, tgOnStatus, tgTest, tgUnlink, tgWebhook } from "./telegram.js";
 // Mo Green cloud: accounts and the AI system builder.
 // The robot reports its state, its money limit, invested value and trades. API keys never come here.
@@ -210,6 +211,7 @@ async function status(env, req, b) {
     }
   }
   try { await tgOnStatus(env, userId, b, prev, newTrades); } catch { /* messages must never block the report */ }
+  try { await monitorOnStatus(env, userId, b, newTrades); } catch { /* monitoring must never block the report */ }
   if (!prev || prev.state !== b.state || prev.pause !== (b.pause || null)) {
     await event(env, userId, null, "robot", `Robot ${b.state || "?"}${b.pause ? ": " + s(b.pause, 160) : ""} (${b.mode || "?"}, v${b.version || "?"})`);
   }
@@ -260,7 +262,9 @@ async function adminUserDetail(env, id) {
   const day = new Date().toISOString().slice(0, 10);
   const builds = await env.DB.prepare("SELECT count FROM builds WHERE user_id = ? AND day = ?").bind(id, day).first();
   const tr = await env.DB.prepare("SELECT at, mode, symbol, side, qty, price, value FROM trades WHERE user_id = ? ORDER BY at DESC LIMIT 100").bind(id).all();
-  return { ...user, builds_today: builds ? builds.count : 0, events: ev.results || [], trades: tr.results || [] };
+  let mon = { problems: [], crashes: [] };
+  try { mon = await userProblems(env, id); } catch { /* tables not created yet */ }
+  return { ...user, builds_today: builds ? builds.count : 0, events: ev.results || [], trades: tr.results || [], ...mon };
 }
 
 async function adminReset(env, id) {
@@ -311,6 +315,12 @@ async function admin(env, req, path, b) {
   }
   if (path === "/api/admin/reset") return adminReset(env, Number(b.id));
   if (path === "/api/admin/ask") return adminAsk(env, Number(b.id), b.question);
+  if (path === "/api/admin/monitor") return adminMonitor(env);
+  if (path === "/api/admin/crash") return adminCrash(env, Number(b.id));
+  if (path === "/api/admin/tg_link") return adminTgLink(env);
+  if (path === "/api/admin/tg_unlink") return adminTgUnlink(env);
+  if (path === "/api/admin/tg_test") return adminTgTest(env);
+  if (path === "/api/admin/summary") return json({ ok: true, text: await dailySummary(env) });
   return err("Not found.", 404);
 }
 
@@ -334,6 +344,11 @@ export default {
     if (url.pathname === "/api/login") return login(env, body);
     if (url.pathname === "/api/build") return build(env, req, body);
     if (url.pathname === "/api/status") return status(env, req, body);
+    if (url.pathname === "/api/crash") {
+      const userId = await readToken(env, req);
+      if (!userId) return err("Please sign in again.", 401);
+      return crashReport(env, userId, body);
+    }
     if (url.pathname.startsWith("/api/telegram/")) {
       const userId = await readToken(env, req);
       if (!userId) return err("Please sign in again.", 401);
@@ -349,5 +364,6 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(tgCron(env, new Date(event.scheduledTime)));
+    ctx.waitUntil(monitorCron(env, new Date(event.scheduledTime)).catch(() => {}));
   },
 };

@@ -74,3 +74,42 @@ CREATE TABLE IF NOT EXISTS tg_codes (
   user_id INTEGER NOT NULL,
   created_at TEXT NOT NULL
 );
+-- Admin monitoring (19 Dec 2026): problem history, crash reports, daily totals, admin settings.
+CREATE TABLE IF NOT EXISTS problems (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  level TEXT,
+  title TEXT,
+  text TEXT,
+  version TEXT,
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  notified INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS problems_open ON problems (user_id, ended_at);
+CREATE INDEX IF NOT EXISTS problems_started ON problems (started_at);
+CREATE TABLE IF NOT EXISTS crashes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  at TEXT NOT NULL,
+  version TEXT,
+  kind TEXT,
+  summary TEXT,
+  text TEXT
+);
+CREATE INDEX IF NOT EXISTS crashes_at ON crashes (at);
+CREATE TABLE IF NOT EXISTS daily (
+  user_id INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  mode TEXT,
+  buys INTEGER DEFAULT 0,
+  sells INTEGER DEFAULT 0,
+  value REAL DEFAULT 0,
+  pnl REAL DEFAULT 0,
+  PRIMARY KEY (user_id, day)
+);
+CREATE TABLE IF NOT EXISTS admin_kv (
+  k TEXT PRIMARY KEY,
+  v TEXT
+);

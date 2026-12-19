@@ -25,7 +25,7 @@ from .messages import _reason, to_arabic
 from .system import is_intraday
 from .robot import Robot, State, is_trading_day, now_cairo
 from .updater import Updater
-from . import intraday
+from . import crashreport, intraday
 
 APP_NAME = "Mo Green"
 from .version import VERSION
@@ -631,7 +631,10 @@ class Api:
                 "money": self._money(), "trades": [({**t, "reason": _reason(t["reason"])} if lang == "ar" and t.get("reason") else t)
                            for t in list(st.get("trades_out", []))[:200]],
                 "lang": "ar" if self.profile.get("lang") == "ar" else "en",
-                "alerts_full": self._alerts_full(), "holdings": self._holdings_brief()}
+                "alerts_full": self._alerts_full(), "holdings": self._holdings_brief(),
+                # For the admin's problem history: always in English, with the alert's kind and level.
+                "alerts_admin": [{"key": k, "level": a.get("level"), "title": a.get("title", ""), "text": a.get("text", "")}
+                                 for k, a in list(st["alerts"].items())[:10]]}
 
     def _alerts_full(self) -> list[dict]:
         """Alerts with their level, in the user's language, for Telegram messages."""
@@ -657,9 +660,46 @@ class Api:
             m.update(invested=round(h["invested"], 2), gain=round(h["gain"], 2), cash=round(h["cash"], 2))
         return m
 
+    def _send_crash_reports(self) -> None:
+        """New crash, freeze and fatal-error reports in errors.log go to the admin (secrets removed).
+        The first time, only remembers where the log ends: old history isn't sent."""
+        if not (self.cloud and self.profile.get("token")):
+            return
+        path = self.dir / "errors.log"
+        try:
+            size = path.stat().st_size if path.exists() else 0
+            pos = self.profile.get("crash_pos")
+            if not isinstance(pos, int) or pos > size:
+                self.profile["crash_pos"] = size
+                self._save_profile()
+                return
+            if size == pos:
+                return
+            with open(path, "rb") as f:
+                f.seek(pos)
+                raw = f.read(300_000)
+            self.profile["crash_pos"] = pos + len(raw)
+            self._save_profile()
+            reports = crashreport.find_reports(raw.decode("utf-8", errors="replace"))[:5]
+        except OSError:
+            return
+        if not reports:
+            return
+        token = self.profile["token"]
+
+        def send():
+            for r in reports:
+                self.cloud.crash(token, {"version": VERSION, **r})
+
+        threading.Thread(target=send, daemon=True).start()
+
     def _report(self, every: float = 290) -> None:
         if not (self.cloud and self.profile.get("token")) or time.time() - self._reported_at < every:
             return
+        try:
+            self._send_crash_reports()
+        except Exception:  # noqa: BLE001  reporting must never stop the robot
+            pass
         self._reported_at = time.time()
         body = self.status_report()
         token = self.profile["token"]
