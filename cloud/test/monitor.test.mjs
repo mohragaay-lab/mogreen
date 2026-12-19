@@ -3,10 +3,13 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const out = "/tmp/mg-worker-test.mjs";
-await build({ entryPoints: [new URL("../src/worker.js", import.meta.url).pathname], bundle: true, format: "esm", outfile: out, logLevel: "warning" });
-const worker = (await import(out + "?" + Date.now())).default;
+const out = join(tmpdir(), "mg-worker-test.mjs");
+await build({ entryPoints: [fileURLToPath(new URL("../src/worker.js", import.meta.url))], bundle: true, format: "esm", outfile: out, logLevel: "warning" });
+const worker = (await import(pathToFileURL(out).href + "?" + Date.now())).default;
 
 function d1() {
   const db = new DatabaseSync(":memory:");
