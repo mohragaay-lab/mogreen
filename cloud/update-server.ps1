@@ -36,5 +36,21 @@ if ($LASTEXITCODE -ne 0) { Fail "Couldn't update the database tables." }
 npx --yes wrangler deploy | Out-Host
 if ($LASTEXITCODE -ne 0) { Fail "Couldn't publish the server." }
 
+# The Claude API key powers the AI system builder and "Ask AI" on the admin page. Ask for it only if it's missing.
+$have = (npx --yes wrangler secret list 2>&1 | Out-String)
+if ($have -notmatch "ANTHROPIC_API_KEY") {
+  Say "Optional: your Claude API key (for the AI system builder)."
+  Write-Host "  Paste the key from console.anthropic.com (it starts with sk-ant-) and press Enter."
+  Write-Host "  What you paste stays hidden. No key yet? Just press Enter to skip."
+  $sec = Read-Host "  Claude API key" -AsSecureString
+  $key = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+  if ($key.Trim()) {
+    $key.Trim() | npx --yes wrangler secret put ANTHROPIC_API_KEY | Out-Host
+    if ($LASTEXITCODE -ne 0) { Fail "Couldn't save the Claude key." }
+    Write-Host "  Claude key saved on your server." -ForegroundColor Green
+  }
+  $key = $null
+} else { Write-Host "  Your Claude API key is already set." }
+
 Say "Done! Your Mo Green server is up to date."
 Read-Host "  Press Enter to close"
