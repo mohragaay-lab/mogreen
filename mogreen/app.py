@@ -232,7 +232,7 @@ class Api:
         self._save_profile()
         return self._ok()
 
-    def logout(self, remove_key: bool = True) -> dict:
+    def logout(self, remove_key: bool = False) -> dict:
         """Log out of the Mo Green account on this PC. Refused while the robot runs, so nothing is left half-managed."""
         st = self.st.d
         if st["settings"]["running"] or st["status"].get("state") not in (None, "stopped"):
