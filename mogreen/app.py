@@ -61,6 +61,15 @@ def save_secret(name: str, value: str) -> None:
     keyring.set_password(KEYRING_SERVICE, name, value)
 
 
+def delete_secret(name: str) -> None:
+    try:
+        import keyring
+
+        keyring.delete_password(KEYRING_SERVICE, name)
+    except Exception:  # noqa: BLE001  (nothing saved, or no keyring)
+        pass
+
+
 def load_secret(name: str) -> str | None:
     try:
         import keyring
@@ -220,6 +229,21 @@ class Api:
             return r
         self.profile.update(email=email.strip().lower(), name=r.get("name", ""),
                             mobile=r.get("mobile", ""), token=r.get("token"))
+        self._save_profile()
+        return self._ok()
+
+    def logout(self, remove_key: bool = True) -> dict:
+        """Log out of the Mo Green account on this PC. Refused while the robot runs, so nothing is left half-managed."""
+        st = self.st.d
+        if st["settings"]["running"] or st["status"].get("state") not in (None, "stopped"):
+            return self._err("Stop the robot first. Mo Green won't log out while the robot is running.")
+        for k in ("token", "email", "name", "mobile", "went_live"):
+            self.profile.pop(k, None)
+        if remove_key:
+            delete_secret("api_key")
+            self.profile.pop("trading_id", None)
+            with self.lock:
+                self.broker = None
         self._save_profile()
         return self._ok()
 
