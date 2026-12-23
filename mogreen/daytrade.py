@@ -256,8 +256,14 @@ class DayTrader:
             r._send("sell", sym, p["qty"], px, why, same_day=True)
             day["filling"] = False  # selling has begun: this group is closed
         if selling_all:
-            if not self._intraday_positions(today) and not any(o["side"] == "buy" for o in r._open_records()):
-                r._finish_selling()
+            # 23 Dec: "everything" means everything: also stocks from earlier days or from a previous
+            # (non day-trading) system, not only today's day trades. The normal sell path handles them
+            # (including shares not settled yet); today's day trades already have their sell orders.
+            if r.st.d.get("plan") and r.st["plan"].get("sells") is not None:
+                r._do_sells()
+            if not r.st["positions"] and not any(o["side"] == "buy" for o in r._open_records()):
+                if r.st["status"]["state"] in ("selling_then_stop", "selling_then_switch"):
+                    r._finish_selling()
             return
         # 3. Buys, on each new candle, inside the buy window
         if not (_hm(d["first_entry"]) <= hm <= _hm(d["last_entry"])):

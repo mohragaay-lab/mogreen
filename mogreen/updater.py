@@ -25,6 +25,7 @@ from .version import VERSION
 
 REPO = "mohragaay-lab/mogreen"
 LATEST_API = f"https://api.github.com/repos/{REPO}/releases/latest"
+LATEST_PAGE = f"https://github.com/{REPO}/releases/latest"  # redirects to .../tag/vX.Y.Z
 CHECK_EVERY = 3600  # hourly, so a fix reaches you the same day
 
 
@@ -72,6 +73,7 @@ class Updater:
         self.wanted = False  # user pressed Install during market hours: do it after 14:45
         self.error: str | None = None
         self.installing = False
+        self.check_error: str | None = None
 
     @staticmethod
     def _fetch(url: str, timeout: float = 15) -> bytes:
@@ -89,14 +91,31 @@ class Updater:
             exe = next((a for a in rel.get("assets", []) if a.get("name") == "MoGreen.exe"), None)
             self.latest = {"version": rel.get("tag_name", "").lstrip("v"), "url": exe and exe.get("browser_download_url"),
                            "size": exe and exe.get("size")}
-        except Exception:  # noqa: BLE001  no internet: try again later
-            pass
+            self.check_error = None
+        except Exception as e:  # noqa: BLE001
+            # 23 Dec: one PC never saw an update (the API answer failed there). Try the plain releases page.
+            try:
+                tag = self._latest_from_page()
+                self.latest = {"version": tag, "size": None,
+                               "url": f"https://github.com/{REPO}/releases/download/v{tag}/MoGreen.exe"}
+                self.check_error = None
+            except Exception as e2:  # noqa: BLE001  no internet: try again later
+                self.check_error = f"{type(e).__name__}: {e} / {type(e2).__name__}: {e2}"[:300]
+
+    def _latest_from_page(self) -> str:
+        req = urllib.request.Request(LATEST_PAGE, method="HEAD", headers={"User-Agent": f"MoGreen/{VERSION}"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            m = re.search(r"/tag/v?(\d+\.\d+\.\d+)", r.geturl())
+        if not m:
+            raise ValueError("no version in " + r.geturl())
+        return m.group(1)
 
     def view(self) -> dict:
         lat = self.latest or {}
         return {"current": VERSION, "latest": lat.get("version"), "available": newer(lat.get("version")),
                 "can_install": is_exe(), "busy": market_busy(self.clock()), "wanted": self.wanted,
-                "installing": self.installing, "error": self.error}
+                "installing": self.installing, "error": self.error,
+                "check_error": self.check_error}
 
     def request_install(self, quit_app) -> dict:
         v = self.view()

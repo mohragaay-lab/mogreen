@@ -151,3 +151,15 @@ def test_new_version_starts_with_a_clean_environment(monkeypatch):
     env = U.clean_env()
     assert "_MEIPASS2" not in env and "_PYI_APPLICATION_HOME_DIR" not in env
     assert env["PATH"] == "x" and env["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+
+
+def test_falls_back_to_the_releases_page(monkeypatch):
+    """23 Dec: one PC never showed an update. If the API answer fails, read the releases page."""
+    def broken(url, timeout=15):
+        raise OSError("api blocked")
+    up = U.Updater("/tmp", clock=lambda: datetime(2026, 12, 13, 16, 0), fetch=broken)
+    monkeypatch.setattr(U, "VERSION", "1.0.10")
+    monkeypatch.setattr(up, "_latest_from_page", lambda: "99.0.0")
+    up.check(force=True)
+    assert up.view()["available"] and up.latest["url"].endswith("/v99.0.0/MoGreen.exe")
+    assert up.check_error is None

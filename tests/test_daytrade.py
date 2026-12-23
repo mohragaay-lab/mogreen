@@ -340,3 +340,25 @@ def test_opening_volume_known_after_the_window():
     assert float(v.iloc[-1]) == 1500.0
     early = ev.expr(bars.iloc[:10], "X", {"ind": "opening_volume", "period": 15})
     assert early.isna().all()
+
+
+def test_stop_and_sell_everything_includes_older_stocks(day):
+    """23 Dec: with a day-trading system, Stop + Sell everything sold only today's day trades and
+    then said "Everything sold" while stocks from an earlier system were still held."""
+    from mogreen.broker import Holding
+    r, b, st, clock = day
+    # CCC was bought days ago by a previous (normal) system
+    b.hold["CCC"] = Holding("CCC", 100, 100, 5.0, 5.0)
+    st["positions"]["CCC"] = {"qty": 100, "entry_price": 5.0, "entry_date": "2026-12-01"}
+    candle(b, "AAA", 10, 25, 10.05)
+    candle(b, "BBB", 10, 25, 19.90)
+    tick(r, clock, 10, 31)
+    tick(r, clock, 10, 32)
+    assert st["positions"]["AAA"]["intraday"] is True
+    r.stop(sell_everything=True)
+    tick(r, clock, 10, 33)
+    sold = [x[1] for x in b.sent if x[0] == "sell"]
+    assert "AAA" in sold and "CCC" in sold
+    assert st["status"]["state"] == "selling_then_stop"   # not "done" while CCC is still held
+    tick(r, clock, 10, 34)
+    assert not st["positions"] and st["status"]["state"] == "stopped"
