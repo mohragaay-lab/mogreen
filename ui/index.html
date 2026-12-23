@@ -273,7 +273,7 @@ f_broker:"Your broker",more_brokers:"More brokers coming soon",where_key:"Where 
 key_steps:"<li>Go to <b>younit.io</b> and sign in with your EFG Hermes One account</li><li>Create a new API key. Copy your <b>Trading ID</b> and the <b>API key</b></li><li>Paste both here</li>",
 key_local:"<b>Your key stays on this computer.</b> Mo Green never sends it anywhere. Your money stays with your broker. Keys last 7 days: Mo Green reminds you 2 days before.",
 f_key:"API key",demo_hint:"Just trying it out? Type demo as the Trading ID and anything as the key: made-up stocks and prices, nothing real.",practice:"Practice mode: real prices, pretend money (no real orders)",test_conn:"Test connection",continue:"Continue",
-connected:"Connected to your account · Cash available: EGP {cash}",practice_on:" · PRACTICE MODE",
+connected:"Connected to your account · Cash available: EGP {cash}",practice_on:" · PRACTICE MODE",demo_on:" · DEMO (made-up prices)",
 dl:"Downloading past prices: {done} of {total} stocks. The first time takes about 15 minutes. You can carry on.",dl_done:"Past prices are ready.",
 choose_title:"Choose your trading system",choose_sub:"A system is a set of rules: what to buy, when to buy, when to sell and how much loss you accept. Pick one way to get yours.",
 quickest:"QUICKEST START",ready_title:"Use a ready system",ready_sub:"Systems already built and tested on past EGX prices. Pick one.",use_this:"Use this system",
@@ -316,7 +316,7 @@ f_broker:"شركة السمسرة",more_brokers:"شركات تانية قريب"
 key_steps:"<li>ادخل على <b>younit.io</b> بحساب EFG Hermes One بتاعك</li><li>اعمل مفتاح API جديد. انسخ <b>Trading ID</b> و<b>مفتاح الـ API</b></li><li>الصقهم هنا</li>",
 key_local:"<b>المفتاح بيفضل على الكمبيوتر ده بس.</b> Mo Green مش بيبعته لأي حد. فلوسك بتفضل عند شركة السمسرة. المفتاح صالح 7 أيام، وMo Green هيفكّرك قبلها بيومين.",
 f_key:"مفتاح الـ API",demo_hint:"بتجرّب بس؟ اكتب demo في Trading ID وأي حاجة في المفتاح: أسهم وأسعار وهمية، مفيش حاجة حقيقية.",practice:"وضع التجربة: أسعار حقيقية وفلوس وهمية (من غير أوامر حقيقية)",test_conn:"جرّب الاتصال",continue:"كمّل",
-connected:"تم الربط بحسابك · الكاش المتاح: {cash} جنيه",practice_on:" · وضع التجربة",
+connected:"تم الربط بحسابك · الكاش المتاح: {cash} جنيه",practice_on:" · وضع التجربة",demo_on:" · تجربة بأسعار وهمية",
 dl:"بننزّل الأسعار القديمة: {done} من {total} سهم. أول مرة بتاخد حوالي 15 دقيقة. تقدر تكمّل.",dl_done:"الأسعار القديمة جاهزة.",
 choose_title:"اختار نظام التداول",choose_sub:"النظام هو مجموعة قواعد: تشتري إيه، تشتري إمتى، تبيع إمتى، وأقصى خسارة تقبلها. اختار طريقة.",
 quickest:"أسرع بداية",ready_title:"استخدم نظام جاهز",ready_sub:"أنظمة متجهزة ومتجرّبة على أسعار البورصة المصرية اللي فاتت. اختار واحد.",use_this:"استخدم النظام ده",
@@ -532,7 +532,8 @@ function renderHome(){
   const col = {running:["var(--green-bg)","#00582C"], paused:["var(--red-bg)","#8E1D13"], stopped:["var(--soft)","#3D4A45"], selling:["var(--amber-bg)","#6B4A00"]}[state];
   $("hStatus").style.background = col[0]; $("hStatus").style.color = col[1]; $("hStatus").textContent = "● " + t(state);
   $("hSys").innerHTML = `<b>${esc(st.system?.name||"")}</b> · ${t("gl_limit")} EGP ${egp(st.limit_egp)} · <a href="#" onclick="openInfo();return false">${t("about_sys")}</a> · <a href="#" onclick="openTg();return false">${t("tg_link")}</a>`;
-  $("hPaper").innerHTML = S.profile?.paper ? `${t("practice_on").replace(" · ","")} · <a href="#" onclick="go('connect');return false">${t("go_real")}</a>` : "";
+  const isDemo = (S.profile?.trading_id||"").toLowerCase() === "demo";
+  $("hPaper").innerHTML = (S.profile?.paper || isDemo) ? `${t(isDemo ? "demo_on" : "practice_on").replace(" · ","")} · <a href="#" onclick="go('connect');return false">${t("go_real")}</a>` : "";
   $("hStop").textContent = st.running ? t("stop_btn") : t("start_btn");
   const cls = {red:"b-red", amber:"b-amber", info:"b-info"};
   $("hAlerts").innerHTML = S.alerts.map(a => `<div class="banner ${cls[a.level]||'b-info'}" role="alert"><span class="grow"><b>${esc(a.title)}</b> ${esc(a.text)}</span>${a.action?`<button class="btn" style="min-height:40px;background:var(--ink);color:#fff" onclick="alertAction('${a.action}')">${t(a.action)}</button>`:""}</div>`).join("");

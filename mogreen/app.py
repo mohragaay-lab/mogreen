@@ -259,13 +259,20 @@ class Api:
                 return self._err("That key didn't work. Check you copied the whole key, with no spaces.")
             return self._err("Couldn't reach your broker. Check your internet and try again.")
         save_secret("api_key", api_key)
-        if "paper" in self.profile and self.profile["paper"] != bool(paper):
+        def mode(tid, pap):
+            return "demo" if tid.strip().lower() == "demo" else "practice" if pap else "real"
+        old_tid = self.profile.get("trading_id")
+        if old_tid and mode(old_tid, self.profile.get("paper", False)) != mode(trading_id, paper):
+            # Switching between demo, practice and real money: start clean, robot stopped.
+            # (23 Dec: from demo there was no way back, and demo stocks must never carry into a real account.)
             # Switching between practice and real money: start clean, robot stopped.
             self.st["positions"], self.st["orders"], self.st.d["plan"], self.st["carry_buys"] = {}, {}, None, []
             self.st["settings"]["running"] = False
             self.st["status"].update(state="stopped", pause=None)
             self.st["alerts"].clear()
-            self.robot.log("Switched to real trading." if not paper else "Switched to practice mode.")
+            m = mode(trading_id, paper)
+            self.robot.log("Switched to the demo (made-up prices)." if m == "demo" else
+                           "Switched to practice mode." if m == "practice" else "Switched to real trading.")
             self.profile["went_live"] = False
         self.profile.update(trading_id=trading_id, paper=bool(paper))
         self._save_profile()
@@ -522,6 +529,9 @@ class Api:
     def stop(self, sell_everything: bool) -> dict:
         with self.lock:
             self.robot.stop(bool(sell_everything))
+        if sell_everything:  # start selling now, not at the next check (23 Dec: it looked like nothing happened)
+            threading.Thread(target=self._safe_tick, daemon=True).start()
+            self._wake.set()
         self._report(every=0)
         return self._ok()
 
