@@ -42,3 +42,15 @@ def test_logout_can_keep_the_key(tmp_path, monkeypatch):
     api.st["status"]["state"] = "stopped"
     assert api.logout(False)["ok"]
     assert not deleted and api.profile["trading_id"] == "123" and "email" not in api.profile
+
+
+def test_after_logout_keeping_key_it_asks_to_log_in(tmp_path, monkeypatch):
+    """23 Dec: with the key kept, Log out went to the Start screen, and Start ran the robot logged out."""
+    api, deleted = make(tmp_path, monkeypatch)
+    api.st["settings"].update(running=False, system={"name": "x"}, limit_egp=5000)
+    api.st["status"]["state"] = "stopped"
+    assert api.logout(False)["ok"]
+    assert api._state_view()["step"] == "signup"
+    r = api.go_live()
+    assert r["ok"] is False and "Log in" in r["error"]
+    assert api.st["settings"]["running"] is False

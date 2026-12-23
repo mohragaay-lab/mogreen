@@ -181,8 +181,12 @@ class Api:
                 step = "choose"
             if st["settings"]["system"]:
                 step = "limit" if not st["settings"]["limit_egp"] else "golive"
-            if st["settings"]["running"] or st["status"]["state"] != "stopped" or self.profile.get("went_live"):
+            robot_on = st["settings"]["running"] or st["status"]["state"] != "stopped"
+            if robot_on or self.profile.get("went_live"):
                 step = "home"
+            if not self.profile.get("email") and not robot_on:
+                # 23 Dec: after Log out (key kept) it jumped to the Start screen. Logged out = sign in first.
+                step = "signup" if self.profile.get("lang") else "welcome"
             ar = self.profile.get("lang") == "ar"
             tr = to_arabic if ar else (lambda x: x)
             alerts = [{**a, "title": tr(a["title"]), "text": tr(a["text"])} for a in st["alerts"].values()]
@@ -514,6 +518,8 @@ class Api:
         return self._ok()
 
     def go_live(self) -> dict:
+        if not self.profile.get("email"):
+            return self._err("Log in to your Mo Green account first.")
         if not self._connect_saved():
             return self._err("Not connected to your broker.")
         if not self.st["settings"]["system"] or not self.st["settings"]["limit_egp"]:
