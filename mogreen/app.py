@@ -179,8 +179,9 @@ class Api:
                 step = "connect"
             if self.profile.get("trading_id"):
                 step = "choose"
-            if st["settings"]["system"]:
-                step = "limit" if not st["settings"]["limit_egp"] else "golive"
+                # 23 Dec: after "Log out + remove key" and logging in, it skipped to Start with no key.
+                if st["settings"]["system"]:
+                    step = "limit" if not st["settings"]["limit_egp"] else "golive"
             robot_on = st["settings"]["running"] or st["status"]["state"] != "stopped"
             if robot_on or self.profile.get("went_live"):
                 step = "home"
