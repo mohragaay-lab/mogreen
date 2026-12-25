@@ -223,7 +223,25 @@ async function status(env, req, b) {
   }
   let sub = null;
   try { sub = await subOnStatus(env, userId, mode, newTrades); } catch { /* the subscription check must never block the report */ }
-  return json({ ok: true, sub });
+  let latest = null;
+  try { latest = await latestVersion(env); } catch { /* never block the report */ }
+  return json({ ok: true, sub, latest });
+}
+
+// The newest Mo Green release, told to every app with its 5-minute report. A second way to learn about
+// updates for PCs where asking GitHub directly fails. Kept for 10 minutes per server copy.
+let LATEST = { v: null, at: 0 };
+async function latestVersion(env) {
+  if (!env.GITHUB_REPO || env.GITHUB_REPO.startsWith("YOUR-")) return null;
+  if (Date.now() - LATEST.at < 600000) return LATEST.v;
+  LATEST.at = Date.now();
+  const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/releases/latest`,
+    { headers: { "User-Agent": "mogreen-server", Accept: "application/vnd.github+json" } });
+  if (r.ok) {
+    const tag = String((await r.json()).tag_name || "").replace(/^v/, "");
+    if (/^\d+\.\d+\.\d+$/.test(tag)) LATEST.v = tag;
+  }
+  return LATEST.v;
 }
 
 // ------------------------------------------------------------ admin

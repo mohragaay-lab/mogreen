@@ -163,3 +163,32 @@ def test_falls_back_to_the_releases_page(monkeypatch):
     up.check(force=True)
     assert up.view()["available"] and up.latest["url"].endswith("/v99.0.0/MoGreen.exe")
     assert up.check_error is None
+
+
+def test_server_tells_about_new_version_when_github_check_failed(tmp_path):
+    from mogreen import updater as U
+    from datetime import datetime
+    def broken(url, timeout=15):
+        raise OSError("blocked")
+    u = U.Updater(tmp_path, lambda: datetime(2026, 12, 25, 10, 0), fetch=broken)
+    u._latest_from_page = lambda: (_ for _ in ()).throw(OSError("blocked"))
+    old = U.VERSION
+    U.VERSION = "1.0.68"
+    try:
+        u.check(force=True)
+        assert not u.view()["available"]
+        u.heard("1.0.69")
+        v = u.view()
+        assert v["available"] and v["latest"] == "1.0.69"
+        assert u.latest["url"].endswith("/v1.0.69/MoGreen.exe")
+        u.heard("1.0.67")  # an older answer never replaces a newer one
+        assert u.view()["latest"] == "1.0.69"
+        u.heard("garbage")
+        assert u.view()["latest"] == "1.0.69"
+    finally:
+        U.VERSION = old
+
+
+def test_checks_every_15_minutes():
+    from mogreen import updater as U
+    assert U.CHECK_EVERY <= 900

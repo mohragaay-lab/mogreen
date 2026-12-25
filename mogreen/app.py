@@ -818,6 +818,8 @@ class Api:
             r = self.cloud.status(token, body)
             if r.get("ok") and isinstance(r.get("sub"), dict):
                 self._store_sub(r["sub"])
+            if r.get("ok") and r.get("latest"):
+                self.updater.heard(str(r["latest"]))
             if r.get("ok") and sent:
                 with self.lock:  # forget only the trades the cloud confirmed
                     self.st.d["trades_out"] = [t for t in self.st.d.get("trades_out", []) if t["uid"] not in sent]

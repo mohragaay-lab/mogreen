@@ -26,7 +26,7 @@ from .version import VERSION
 REPO = "mohragaay-lab/mogreen"
 LATEST_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 LATEST_PAGE = f"https://github.com/{REPO}/releases/latest"  # redirects to .../tag/vX.Y.Z
-CHECK_EVERY = 3600  # hourly, so a fix reaches you the same day
+CHECK_EVERY = 900  # every 15 minutes (25 Dec: hourly was too slow, an update could wait almost an hour)
 
 
 def parse(v: str | None) -> tuple[int, ...] | None:
@@ -101,6 +101,16 @@ class Updater:
                 self.check_error = None
             except Exception as e2:  # noqa: BLE001  no internet: try again later
                 self.check_error = f"{type(e).__name__}: {e} / {type(e2).__name__}: {e2}"[:300]
+
+    def heard(self, version: str | None) -> None:
+        """The Mo Green server says this is the newest version (sent back with every 5-minute report).
+        Used when this PC's own check missed it, so the update banner still shows."""
+        if not parse(version) or not newer(version):
+            return
+        if self.latest and parse(self.latest.get("version")) and parse(self.latest["version"]) >= parse(version):
+            return
+        self.latest = {"version": version, "size": None,
+                       "url": f"https://github.com/{REPO}/releases/download/v{version}/MoGreen.exe"}
 
     def _latest_from_page(self) -> str:
         req = urllib.request.Request(LATEST_PAGE, method="HEAD", headers={"User-Agent": f"MoGreen/{VERSION}"})
