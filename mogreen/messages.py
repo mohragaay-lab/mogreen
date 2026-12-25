@@ -26,6 +26,9 @@ REASONS = [
 ]
 
 PATTERNS = [
+    (r"Subscription ended: no new buys\. The robot still sells by your rules\.",
+     "الاشتراك خلص: مفيش شراء جديد. الروبوت لسه بيبيع بقواعدك."),
+    (r"Subscription active: buying again\.", "الاشتراك اتفعّل: الروبوت رجع يشتري."),
     (r"Robot started\.", "الروبوت اشتغل."),
     (r"Stopping: selling everything first\.", "بيقف: هيبيع كل حاجة الأول."),
     (r"Robot stopped\. Your stocks stay in your account\.", "الروبوت وقف. أسهمك فاضلة في حسابك."),

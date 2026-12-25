@@ -68,6 +68,10 @@ class Cloud:
         """Tell the admin dashboard how the robot is doing: state, money and trades (never the API key)."""
         return self._post("/api/status", body, token, timeout=15, quiet=True)
 
+    def sub(self, token):
+        """The user's subscription: free trial, paid plan, end date, prices and how to pay."""
+        return self._post("/api/sub", {}, token, timeout=15, quiet=True)
+
     def crash(self, token, body):
         """Send a crash, freeze or fatal-error report (secrets already removed) to the admin."""
         return self._post("/api/crash", body, token, timeout=15, quiet=True)

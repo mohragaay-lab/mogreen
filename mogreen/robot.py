@@ -102,6 +102,8 @@ class State:
 class Robot:
     def __init__(self, state: State, broker: Broker | None, history=None, clock=now_cairo,
                  sleep=time.sleep):
+        # Set by the program when buying isn't allowed (e.g. "subscription" ended). Selling always continues.
+        self.buys_blocked: str | None = None
         self.st = state
         self.b = broker
         self.history = history
@@ -235,7 +237,7 @@ class Robot:
                 self._make_plan(now.date())
             if TRADE_FROM <= hm < TRADE_UNTIL and st["plan"]:
                 self._do_sells()
-                if st["status"]["pause"] is None and st["status"]["state"] == "running":
+                if st["status"]["pause"] is None and st["status"]["state"] == "running" and not self.buys_blocked:
                     self._do_buys()
             if hm >= CLOSE_AT and st["plan"] and not st["plan"].get("closed"):
                 self._end_of_day()

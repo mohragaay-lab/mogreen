@@ -31,6 +31,7 @@ jobs:
         run: |
           npm install --no-save esbuild
           node cloud/test/monitor.test.mjs
+          node cloud/test/subs.test.mjs
       - name: Stamp version
         shell: bash
         run: echo 'VERSION = "1.0.${{ github.run_number }}"' > mogreen/version.py

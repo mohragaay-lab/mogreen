@@ -113,9 +113,9 @@ pre.crash{background:#0B1215;color:#E6EEEA;border-radius:10px;padding:14px;overf
   <section class="sum" id="sum" aria-label="Totals"></section>
   <section class="mon" id="mon" aria-label="Today"></section>
   <div class="tiles" id="tiles"></div>
-  <div class="bar"><input id="q" type="search" placeholder="Search name, email or mobile" aria-label="Search users"><span class="muted" id="count"></span></div>
+  <div class="bar"><input id="q" type="search" placeholder="Search name, email, mobile or payment code (MG-12)" aria-label="Search users"><span class="muted" id="count"></span></div>
   <div class="card"><table>
-    <thead><tr><th>Name</th><th>Email</th><th>Mobile</th><th>Robot</th><th>Money</th><th class="n">Limit (EGP)</th><th class="n">Invested (EGP)</th><th class="n">Trades</th><th>System</th><th>Version</th><th>Last seen</th><th>Signed up</th></tr></thead>
+    <thead><tr><th>Name</th><th>Email</th><th>Mobile</th><th>Robot</th><th>Money</th><th>Subscription</th><th class="n">Limit (EGP)</th><th class="n">Invested (EGP)</th><th class="n">Trades</th><th>System</th><th>Version</th><th>Last seen</th><th>Signed up</th></tr></thead>
     <tbody id="rows"></tbody>
   </table></div>
   <div id="unknownWrap"></div>
@@ -183,6 +183,20 @@ function kind(u) {
 const LABEL = { live: "Live", paused: "Paused", offline: "Offline?", stopped: "Not trading", never: "Never connected" };
 function pill(u) { const k = kind(u); return `<span class="pill ${k}"><i></i>${LABEL[k]}</span>`; }
 
+const PLANS = { m1: "1 month · EGP 200", m6: "6 months · EGP 1,080", m12: "12 months · EGP 1,920" };
+function subState(u) {
+  const ends = u.sub_ends || u.trial_ends; if (!ends) return "none";
+  if (new Date(ends) <= new Date()) return "expired";
+  return u.trial_ends && new Date(u.trial_ends) > new Date() ? "trial" : "active";
+}
+function subCell(u) {
+  const st = subState(u), ends = u.sub_ends || u.trial_ends;
+  const left = ends ? Math.ceil((new Date(ends) - Date.now()) / 864e5) : null;
+  if (st === "none") return '<span class="muted">No real trade yet</span>';
+  if (st === "expired") return `<span class="pill paused"><i></i>Expired ${day(ends)}</span>`;
+  const soon = left <= 5 ? ` <span class="pill offline">${left} d left</span>` : "";
+  return `${st === "trial" ? "Trial" : esc((u.sub_plan || "").replace("m", "") + " mo")} → ${day(ends)}${soon}`;
+}
 function render() {
   renderSum();
   const us = DATA.users;
@@ -204,6 +218,7 @@ function render() {
     if (FILTER === "real" && !(k === "live" && u.mode === "real")) return false;
     if (FILTER === "attention" && !(k === "paused" || k === "offline" || u.alerts || u.fails_24h >= 3)) return false;
     if (FILTER === "never" && k !== "never") return false;
+    if (/^mg-?\d+$/.test(q)) return String(u.id) === q.replace(/^mg-?/, "");
     return !q || [u.name, u.email, u.mobile].some((v) => String(v || "").toLowerCase().includes(q));
   });
   $("count").textContent = `${list.length} shown`;
@@ -211,9 +226,10 @@ function render() {
     <td><b>${esc(u.name)}</b>${u.fails_24h >= 3 ? ` <span class="pill paused" title="Failed sign-ins in the last 24 hours">${u.fails_24h} failed logins</span>` : ""}</td>
     <td>${esc(u.email)}</td><td>${esc(u.mobile)}</td><td>${pill(u)}</td>
     <td>${u.mode === "real" ? '<span class="real">Real</span>' : u.mode === "practice" ? "Practice" : u.mode === "demo" ? "Demo" : "—"}</td>
+    <td>${subCell(u)}</td>
     <td class="n">${money(u.limit_egp)}</td><td class="n">${money(u.invested_egp)}</td><td class="n">${u.trades_all || 0}</td>
     <td>${esc(u.system || "—")}</td><td>${esc(u.version || "—")}</td><td>${ago(u.updated_at)}</td><td>${day(u.created_at)}</td></tr>`).join("")
-    || `<tr><td colspan="12" class="muted">No users here.</td></tr>`;
+    || `<tr><td colspan="13" class="muted">No users here.</td></tr>`;
   $("rows").querySelectorAll("tr[data-id]").forEach((tr) => {
     tr.onclick = () => openUser(Number(tr.dataset.id));
     tr.onkeydown = (e) => { if (e.key === "Enter") openUser(Number(tr.dataset.id)); };
@@ -232,6 +248,26 @@ async function load() {
   DATA = j; render();
   loadMon().catch(() => {});
   if (OPEN) openUser(OPEN, true);
+}
+
+function subBox(u) {
+  const s = u.sub || {};
+  const L = { none: "No real-money trade yet: the 7 free days haven't started.", trial: "Free trial", active: "Paid", expired: "Expired: the robot isn't buying (it still sells)." };
+  const rows = [["Status", `<b>${L[s.state] || "—"}</b>`], ["Payment code", `<code>${esc(s.code || "")}</code>`]];
+  if (s.trial_started) rows.push(["Free trial", `${day(s.trial_started)} → ${day(s.trial_ends)}`]);
+  if (s.paid_until) rows.push(["Paid", `${esc(PLANS[s.plan] || s.plan || "")}: ${day(s.paid_from)} → ${day(s.paid_until)}`]);
+  if (s.ends) rows.push(["Ends", `${day(s.ends)}${s.days_left != null ? " (" + s.days_left + " days left)" : ""}`]);
+  const pays = (u.payments || []).map((p) => `<div class="ev"><span class="muted">${esc((p.at || "").slice(0, 10))}</span><span>${p.method === "admin" ? "Adjusted " + esc(p.note) : esc(PLANS[p.plan] || p.plan) + (p.ref ? " · ref " + esc(p.ref) : "") + (p.note ? " · " + esc(p.note) : "")} · ${day(p.starts)} → ${day(p.ends)}</span></div>`).join("");
+  return `<div class="kv">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
+    <div class="note">After their InstaPay screenshot arrives on WhatsApp, check the amount and the code (${esc(s.code || "")}), then activate. The new period starts when the current one ends.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <select id="subPlan" style="border:1.5px solid #CBD5D0;border-radius:12px;padding:8px">${Object.entries(PLANS).map(([k, v]) => `<option value="${k}" ${k === "m1" ? "selected" : ""}>${v}</option>`).join("")}</select>
+      <input id="subRef" type="search" placeholder="InstaPay reference (optional)" style="max-width:220px">
+      <input id="subNote" type="search" placeholder="Note (optional)" style="max-width:180px">
+      <button class="btn" id="subGo">Activate</button></div>
+    <div style="display:flex;gap:8px;align-items:center"><span class="note">Correct by</span><input id="subDays" type="search" placeholder="e.g. 3 or -3" style="max-width:110px"><span class="note">days</span><button class="btn2" id="subAdj">Apply</button></div>
+    <div id="subOut"></div>
+    ${pays ? `<h3 style="margin-top:6px">Payments</h3>${pays}` : ""}`;
 }
 
 async function openUser(id, quiet) {
@@ -261,6 +297,7 @@ async function openUser(id, quiet) {
     ${u.alerts ? `<div class="box" style="border-color:#F3B8BB;background:#FFF7F7"><h3>Alerts on their screen</h3><div>${esc(u.alerts)}</div></div>` : ""}
     <div class="box"><h3>Problems</h3>${(u.problems || []).length ? (u.problems || []).slice(0, 15).map((p) => `<div class="ev"><span class="muted">${esc(hm(p.started_at))}</span><span><span class="lvl ${esc(p.level)}"></span>${esc(p.title)} · ${p.ended_at ? "lasted " + lasted(p.started_at, p.ended_at) : '<span class="openb">open</span>'}</span></div>`).join("") : '<div class="note">No problems recorded.</div>'}
       ${(u.crashes || []).length ? `<h3 style="margin-top:6px">Crash reports</h3>` + u.crashes.slice(0, 10).map((x) => `<div class="ev" style="cursor:pointer" data-c="${x.id}"><span class="muted">${esc(hm(x.at))}</span><span>${KIND[x.kind] || esc(x.kind)}: <code>${esc(x.summary)}</code></span></div>`).join("") : ""}</div>
+    <div class="box"><h3>Subscription</h3>${subBox(u)}</div>
     <div class="box"><h3>Can't sign in?</h3>
       <div class="note">Passwords are stored scrambled: nobody can read them. Reset gives a temporary password to tell the user by phone. They sign in with it on "I have an account".</div>
       <div id="tempOut"></div>
@@ -277,6 +314,20 @@ async function openUser(id, quiet) {
   p.classList.add("open");
   p.querySelectorAll(".ev[data-c]").forEach((el) => { el.onclick = () => openCrash(Number(el.dataset.c)); });
   $("close").onclick = () => { p.classList.remove("open"); OPEN = null; };
+  $("subGo").onclick = async () => {
+    const plan = $("subPlan").value, ref = $("subRef").value.trim();
+    if (!confirm(`Activate ${PLANS[plan]} for ${u.email}?${ref ? "\nRef: " + ref : ""}`)) return;
+    const r = await call("/api/admin/sub_activate", { id: u.id, plan, ref, note: $("subNote").value.trim() });
+    $("subOut").innerHTML = r.ok ? `<div class="note" style="color:#00582C">✓ Active until ${day(r.end)}. They see it in the program within 5 minutes (or press “check again”).</div>` : `<div class="err">${esc(r.error)}</div>`;
+    if (r.ok) setTimeout(() => openUser(u.id, true), 800);
+  };
+  $("subAdj").onclick = async () => {
+    const days = Number($("subDays").value);
+    if (!days || !confirm(`${days > 0 ? "Add" : "Take off"} ${Math.abs(days)} days for ${u.email}?`)) return;
+    const r = await call("/api/admin/sub_adjust", { id: u.id, days });
+    $("subOut").innerHTML = r.ok ? '<div class="note">Done.</div>' : `<div class="err">${esc(r.error)}</div>`;
+    if (r.ok) setTimeout(() => openUser(u.id, true), 800);
+  };
   $("reset").onclick = async () => {
     if (!confirm(`Reset the password for ${u.email}? Their old password stops working.`)) return;
     const r = await call("/api/admin/reset", { id: u.id });

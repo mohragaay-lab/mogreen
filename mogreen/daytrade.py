@@ -331,6 +331,8 @@ class DayTrader:
         from .robot import round_price
 
         r, s = self.r, self.s
+        if getattr(r, "buys_blocked", None):  # e.g. the subscription ended: no new buys, selling goes on
+            return False
         q = r.b.quote(sym)
         if q.max_price and q.last >= q.max_price:
             r.log(f"Skipped {sym}: at limit-up.")

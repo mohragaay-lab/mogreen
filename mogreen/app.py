@@ -201,7 +201,7 @@ class Api:
                 "alerts": alerts, "alert_keys": list(st["alerts"].keys()),
                 "log": log, "positions": positions, "plan": st["plan"],
                 "download": self.download, "now": now_cairo().isoformat(timespec="minutes"),
-                "update": self.updater.view(),
+                "update": self.updater.view(), "sub": self.sub_info(),
             }
 
     def set_language(self, lang: str) -> dict:
@@ -234,7 +234,9 @@ class Api:
             return r
         self.profile.update(email=email.strip().lower(), name=r.get("name", ""),
                             mobile=r.get("mobile", ""), token=r.get("token"))
+        self.profile.pop("sub", None)  # another account's subscription must never carry over
         self._save_profile()
+        threading.Thread(target=self.refresh_sub, daemon=True).start()
         return self._ok()
 
     def logout(self, remove_key: bool = False) -> dict:
@@ -242,7 +244,7 @@ class Api:
         st = self.st.d
         if st["settings"]["running"] or st["status"].get("state") not in (None, "stopped"):
             return self._err("Stop the robot first. Mo Green won't log out while the robot is running.")
-        for k in ("token", "email", "name", "mobile", "went_live"):
+        for k in ("token", "email", "name", "mobile", "went_live", "sub"):
             self.profile.pop(k, None)
         if remove_key:
             delete_secret("api_key")
@@ -652,6 +654,72 @@ class Api:
     # ------------------------------------------------------------ status report for the admin
     PAUSE_TEXT = {"key": "API key expired or wrong", "unreachable": "Can't reach the broker"}
 
+    # ------------------------------------------------------------ subscription (25 Dec 2026)
+    WHATSAPP = "201006835328"
+
+    def _mode(self) -> str | None:
+        tid = (self.profile.get("trading_id") or "").strip().lower()
+        return None if not tid else "demo" if tid == "demo" else "practice" if self.profile.get("paper") else "real"
+
+    def _store_sub(self, sub: dict) -> None:
+        keep = {k: sub.get(k) for k in ("state", "trial_started", "trial_ends", "paid_from", "paid_until", "plan",
+                                         "ends", "code", "plans", "pay", "trial_days")}
+        if keep != self.profile.get("sub"):
+            self.profile["sub"] = keep
+            self._save_profile()
+
+    def refresh_sub(self) -> dict:
+        """Ask the server for the latest subscription (e.g. right after the admin activated a payment)."""
+        if not (self.cloud and self.profile.get("token")):
+            return self._ok(sub=self.sub_info())
+        r = self.cloud.sub(self.profile["token"])
+        if r.get("ok") and isinstance(r.get("sub"), dict):
+            self._store_sub(r["sub"])
+        return self._ok(sub=self.sub_info())
+
+    def sub_info(self) -> dict:
+        """The subscription as the screens show it. Days left are worked out now, from the saved end date,
+        so they stay right even when the server can't be reached for a while."""
+        from datetime import datetime, timezone
+
+        sub = dict(self.profile.get("sub") or {})
+        mode = self._mode()
+        ends = sub.get("ends")
+        now = datetime.now(timezone.utc)
+        left = None
+        state = sub.get("state") or "none"
+        if ends:
+            try:
+                end = datetime.fromisoformat(ends.replace("Z", "+00:00"))
+                left = (end - now).total_seconds() / 86400
+                if left <= 0:
+                    state = "expired"
+                elif state == "expired":
+                    state = "active"
+            except ValueError:
+                pass
+        return {**sub, "state": state, "mode": mode, "free_mode": mode in ("demo", "practice"),
+                "days_left": None if left is None else max(0, int(-(-left // 1))),
+                "blocked": mode == "real" and state == "expired"}
+
+    def _apply_sub(self) -> None:
+        """No new buys with real money once the subscription (or the free week) has ended. Selling goes on."""
+        blocked = self.sub_info()["blocked"]
+        was = bool(self.robot.buys_blocked)
+        self.robot.buys_blocked = "subscription" if blocked else None
+        if blocked and not was:
+            self.robot.log("Subscription ended: no new buys. The robot still sells by your rules.", "red")
+        elif was and not blocked:
+            self.robot.log("Subscription active: buying again.")
+
+    def open_whatsapp(self, text: str) -> dict:
+        """Open WhatsApp to Mo Green's number with the payment message filled in."""
+        import urllib.parse
+        import webbrowser
+
+        webbrowser.open(f"https://wa.me/{self.WHATSAPP}?text={urllib.parse.quote(str(text)[:600])}")
+        return self._ok()
+
     def status_report(self) -> dict:
         """The robot's state, its money and its trades, for the admin dashboard. Never the API key."""
         st = self.st.d
@@ -748,6 +816,8 @@ class Api:
 
         def send():
             r = self.cloud.status(token, body)
+            if r.get("ok") and isinstance(r.get("sub"), dict):
+                self._store_sub(r["sub"])
             if r.get("ok") and sent:
                 with self.lock:  # forget only the trades the cloud confirmed
                     self.st.d["trades_out"] = [t for t in self.st.d.get("trades_out", []) if t["uid"] not in sent]
@@ -783,6 +853,7 @@ class Api:
                         self.robot._handle_error(err)  # show the failed try (and its time) on screen
                         self.st.save()
                     return
+                self._apply_sub()
                 self.robot.tick()
                 if "crash" in self.st["alerts"]:
                     self.robot.clear("crash")

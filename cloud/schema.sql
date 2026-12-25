@@ -113,3 +113,31 @@ CREATE TABLE IF NOT EXISTS admin_kv (
   k TEXT PRIMARY KEY,
   v TEXT
 );
+-- Subscriptions (25 Dec 2026): 7 free days from the first real trade, then paid plans activated by the admin.
+CREATE TABLE IF NOT EXISTS subs (
+  user_id INTEGER PRIMARY KEY,
+  trial_started TEXT,
+  trial_ends TEXT,
+  plan TEXT,
+  paid_from TEXT,
+  paid_until TEXT,
+  ends_at TEXT,
+  n5 INTEGER DEFAULT 0,
+  n2 INTEGER DEFAULT 0,
+  n0 INTEGER DEFAULT 0,
+  updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS subs_ends ON subs (ends_at);
+CREATE TABLE IF NOT EXISTS payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  at TEXT NOT NULL,
+  plan TEXT,
+  amount REAL,
+  method TEXT,
+  ref TEXT,
+  note TEXT,
+  starts TEXT,
+  ends TEXT
+);
+CREATE INDEX IF NOT EXISTS payments_user ON payments (user_id, id);

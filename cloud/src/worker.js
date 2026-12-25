@@ -3,6 +3,7 @@ import { SITE_EN } from "./site_en.js";
 import { ADMIN_PAGE } from "./admin_page.js";
 import { adminCrash, adminMonitor, adminTgLink, adminTgTest, adminTgUnlink, crashReport, dailySummary, monitorCron, monitorOnStatus, userProblems } from "./monitor.js";
 import { tgCron, tgInfo, tgLink, tgOnStatus, tgTest, tgUnlink, tgWebhook } from "./telegram.js";
+import { getSub, subActivate, subAdjust, subCron, subOnStatus, subPayments, subView } from "./subs.js";
 // Mo Green cloud: accounts and the AI system builder.
 // The robot reports its state, its money limit, invested value and trades. API keys never come here.
 
@@ -220,7 +221,9 @@ async function status(env, req, b) {
   if (!prev || prev.state !== b.state || prev.pause !== (b.pause || null)) {
     await event(env, userId, null, "robot", `Robot ${b.state || "?"}${b.pause ? ": " + s(b.pause, 160) : ""} (${b.mode || "?"}, v${b.version || "?"})`);
   }
-  return json({ ok: true });
+  let sub = null;
+  try { sub = await subOnStatus(env, userId, mode, newTrades); } catch { /* the subscription check must never block the report */ }
+  return json({ ok: true, sub });
 }
 
 // ------------------------------------------------------------ admin
@@ -239,8 +242,9 @@ const ADMIN_USERS_SQL = `SELECT u.id, u.name, u.email, u.mobile, u.created_at,
   (SELECT COUNT(*) FROM events e WHERE e.user_id = u.id AND e.kind = 'login_fail' AND e.at > datetime('now','-1 day')) AS fails_24h
   , m.limit_egp, m.invested_egp, m.gain_egp, m.cash_egp, m.updated_at AS money_at,
   (SELECT COUNT(*) FROM trades t WHERE t.user_id = u.id) AS trades_all,
-  (SELECT COALESCE(SUM(value),0) FROM trades t WHERE t.user_id = u.id) AS traded_all
-  FROM users u LEFT JOIN status s ON s.user_id = u.id LEFT JOIN money m ON m.user_id = u.id`;
+  (SELECT COALESCE(SUM(value),0) FROM trades t WHERE t.user_id = u.id) AS traded_all,
+  sb.trial_started, sb.trial_ends, sb.plan AS sub_plan, sb.paid_until, sb.ends_at AS sub_ends
+  FROM users u LEFT JOIN status s ON s.user_id = u.id LEFT JOIN money m ON m.user_id = u.id LEFT JOIN subs sb ON sb.user_id = u.id`;
 
 async function adminUsers(env) {
   const r = await env.DB.prepare(ADMIN_USERS_SQL + " ORDER BY u.id DESC").all();
@@ -269,7 +273,9 @@ async function adminUserDetail(env, id) {
   const tr = await env.DB.prepare("SELECT at, mode, symbol, side, qty, price, value FROM trades WHERE user_id = ? ORDER BY at DESC LIMIT 100").bind(id).all();
   let mon = { problems: [], crashes: [] };
   try { mon = await userProblems(env, id); } catch { /* tables not created yet */ }
-  return { ...user, builds_today: builds ? builds.count : 0, events: ev.results || [], trades: tr.results || [], ...mon };
+  const sub = subView(await getSub(env, id), id);
+  const payments = await subPayments(env, id);
+  return { ...user, builds_today: builds ? builds.count : 0, events: ev.results || [], trades: tr.results || [], ...mon, sub, payments };
 }
 
 async function adminReset(env, id) {
@@ -326,6 +332,16 @@ async function admin(env, req, path, b) {
   if (path === "/api/admin/tg_unlink") return adminTgUnlink(env);
   if (path === "/api/admin/tg_test") return adminTgTest(env);
   if (path === "/api/admin/summary") return json({ ok: true, text: await dailySummary(env) });
+  if (path === "/api/admin/sub_activate") {
+    const r = await subActivate(env, Number(b.id), String(b.plan || ""), b.ref, b.note);
+    if (r.ok) await event(env, Number(b.id), null, "sub", `Subscription activated: ${b.plan}, until ${r.end.slice(0, 10)}${b.ref ? " (ref " + String(b.ref).slice(0, 40) + ")" : ""}`);
+    return json(r, r.ok ? 200 : 400);
+  }
+  if (path === "/api/admin/sub_adjust") {
+    const r = await subAdjust(env, Number(b.id), b.days);
+    if (r.ok) await event(env, Number(b.id), null, "sub", `Subscription changed by ${b.days} days by admin`);
+    return json(r, r.ok ? 200 : 400);
+  }
   return err("Not found.", 404);
 }
 
@@ -349,6 +365,11 @@ export default {
     if (url.pathname === "/api/login") return login(env, body);
     if (url.pathname === "/api/build") return build(env, req, body);
     if (url.pathname === "/api/status") return status(env, req, body);
+    if (url.pathname === "/api/sub") {
+      const userId = await readToken(env, req);
+      if (!userId) return err("Please sign in again.", 401);
+      return json({ ok: true, sub: subView(await getSub(env, userId), userId) });
+    }
     if (url.pathname === "/api/crash") {
       const userId = await readToken(env, req);
       if (!userId) return err("Please sign in again.", 401);
@@ -370,5 +391,6 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(tgCron(env, new Date(event.scheduledTime)));
     ctx.waitUntil(monitorCron(env, new Date(event.scheduledTime)).catch(() => {}));
+    ctx.waitUntil(subCron(env, new Date(event.scheduledTime)).catch(() => {}));
   },
 };
